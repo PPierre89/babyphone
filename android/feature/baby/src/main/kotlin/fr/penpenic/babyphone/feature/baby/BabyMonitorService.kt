@@ -134,7 +134,7 @@ class BabyMonitorService : LifecycleService() {
     @Volatile
     private var lastLevelAt = 0L
 
-    private class Session(val media: MediaPeerSession, val video: Boolean)
+    private class Session(val link: PeerLink, val media: MediaPeerSession, val video: Boolean)
 
     private class PairingWindow(val secret: ByteArray, val expiresAtMillis: Long)
 
@@ -274,7 +274,8 @@ class BabyMonitorService : LifecycleService() {
             } finally {
                 withContext(NonCancellable) {
                     if (links[key] === link) links.remove(key)
-                    endSession(key)
+                    // Une reconnexion rapide du même parent a pu déjà ouvrir une nouvelle session : ne pas la fermer.
+                    if (sessions[key]?.link === link) endSession(key)
                     updateListeners()
                 }
             }
@@ -298,7 +299,7 @@ class BabyMonitorService : LifecycleService() {
         val ice: List<IceServerConfig> = if (link.transport == Transport.REMOTE) remoteIceServers() else emptyList()
         val media = MediaPeerSession(audio, ice, link::send)
         val wantsVideo = offer.payloadObject()["sdp"]?.jsonPrimitive?.contentOrNull?.contains("m=video") == true
-        sessions[key] = Session(media, wantsVideo)
+        sessions[key] = Session(link, media, wantsVideo)
         updateListeners()
         try {
             media.answer(offer.payloadObject(), microphoneTrack()) { if (wantsVideo) ensureCamera()?.track else null }

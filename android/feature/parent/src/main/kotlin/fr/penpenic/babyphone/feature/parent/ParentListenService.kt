@@ -83,6 +83,7 @@ class ParentListenService : LifecycleService() {
     private var loop: Job? = null
     private var remote: RemoteSignaling? = null
     private var hub: RemoteLinkHub? = null
+    private var remoteKey: Pair<String, String>? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var lastAlertAt = 0L
@@ -175,16 +176,20 @@ class ParentListenService : LifecycleService() {
     // --- Connexion : Wi-Fi d'abord, NAS ensuite ---
 
     private suspend fun connect(baby: PairedDevice, tls: SSLContext): PeerLink? {
-        for (endpoint in lanCandidates(baby)) {
-            val link = try {
-                withContext(Dispatchers.IO) { LanSignalingClient.connect(endpoint.host, endpoint.port, tls, baby.id, lifecycleScope) }
-            } catch (e: IOException) {
-                null
-            }
-            if (link != null) {
-                if (endpoint.host != baby.lanHost || endpoint.port != baby.lanPort) {
-                    store.upsert(baby.copy(lanHost = endpoint.host, lanPort = endpoint.port))
-                }
+        suspend fun tryLan(endpoint: BabyEndpoint): PeerLink? = try {
+            withContext(Dispatchers.IO) { LanSignalingClient.connect(endpoint.host, endpoint.port, tls, baby.id, lifecycleScope) }
+        } catch (e: IOException) {
+            null
+        }
+        // Dernière adresse connue d'abord (cas le plus fréquent, immédiat), puis annonce mDNS si elle a changé.
+        val host = baby.lanHost
+        val port = baby.lanPort
+        val last = if (host != null && port != null) BabyEndpoint(baby.name, host, port, baby.id) else null
+        last?.let { tryLan(it) }?.let { return it }
+        val found = discoverOnLan(baby)
+        if (found != null && found != last) {
+            tryLan(found)?.let { link ->
+                store.upsert(baby.copy(lanHost = found.host, lanPort = found.port))
                 return link
             }
         }
@@ -199,21 +204,20 @@ class ParentListenService : LifecycleService() {
         }
     }
 
-    /** Adresses à essayer : annonce mDNS du bébé (peut changer après un redémarrage de la box), puis dernière connue. */
-    private suspend fun lanCandidates(baby: PairedDevice): List<BabyEndpoint> {
-        val found = withTimeoutOrNull(MDNS_WAIT_MS) {
-            LanDiscovery(this@ParentListenService).discover().firstOrNull { list -> list.any { it.id == baby.id } }?.firstOrNull { it.id == baby.id }
-        }
-        val host = baby.lanHost
-        val port = baby.lanPort
-        val last = if (host != null && port != null) BabyEndpoint(baby.name, host, port, baby.id) else null
-        return listOfNotNull(found, last).distinctBy { it.host to it.port }
+    /** Annonce mDNS du téléphone bébé : son adresse peut changer après un redémarrage de la box. */
+    private suspend fun discoverOnLan(baby: PairedDevice): BabyEndpoint? = withTimeoutOrNull(MDNS_WAIT_MS) {
+        LanDiscovery(this@ParentListenService).discover().firstOrNull { list -> list.any { it.id == baby.id } }?.firstOrNull { it.id == baby.id }
     }
 
     private fun startRemote(baby: PairedDevice) {
         val url = baby.serverUrl ?: return
         val family = baby.familyId ?: return
-        if (remote != null) return
+        if (remoteKey == url to family) return
+        hub?.close()
+        remote?.stop()
+        remote = null
+        hub = null
+        remoteKey = url to family
         lifecycleScope.launch {
             val cfg = store.current()
             val signaling = RemoteSignaling(url, family, cfg.deviceId, identity, lifecycleScope)
