@@ -1,6 +1,6 @@
 # Sécurité
 
-Un babyphone diffuse le son, et bientôt l'image, d'une chambre d'enfant. Toute faille est traitée en priorité.
+Un babyphone diffuse le son et l'image d'une chambre d'enfant. Toute faille est traitée en priorité.
 
 ## Signaler une vulnérabilité
 
@@ -26,8 +26,10 @@ gh attestation verify oci://ghcr.io/ppierre89/babyphone-signaling:X.Y.Z --repo P
 
 Le NAS, le relais TURN et le réseau sont considérés comme non fiables : seuls les téléphones appairés détiennent les clés qui permettent d'écouter la chambre. Détails dans les ADR [0002](docs/adr/0002-webrtc-chiffrement-bout-en-bout.md) et [0005](docs/adr/0005-cle-appareil-ecdsa-p256.md), et dans la section *Sécurité* du [README](README.md#sécurité).
 
-Limites connues de la version actuelle (0.x) :
+Modèle de menace détaillé, mesures, vérifications et risques résiduels : [docs/securite.md](docs/securite.md).
 
-- **mode local (phase 1)** : la connexion directe sur le Wi-Fi n'est pas encore authentifiée ; un appareil présent sur le même réseau peut se connecter au téléphone bébé. Le son reste chiffré par WebRTC, mais n'utiliser ce mode que sur le réseau de la maison ([ADR 0007](docs/adr/0007-signalisation-locale.md)) ;
-- l'authentification des appareils auprès du serveur arrive en phase 2 ; d'ici là, l'accès est limité aux familles listées dans `ALLOWED_FAMILIES` ;
-- l'épinglage du certificat du NAS dans l'app arrive aussi en phase 2.
+Limites connues :
+
+- le NAS voit des métadonnées (qui est connecté, quand, type des messages), jamais le contenu ;
+- la détection des pleurs est heuristique (ADR 0010) : un babyphone n'est pas un dispositif médical ;
+- la poignée de main TLS avec la clé Keystore doit encore être validée sur l'ensemble des versions d'Android visées (bêta, voir [docs/test-terrain.md](docs/test-terrain.md)).

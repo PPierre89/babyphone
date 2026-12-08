@@ -3,6 +3,9 @@
     <string name="baby_channel_name">Surveillance de la chambre</string>
     <string name="baby_notification_title">Babyphone actif</string>
     <string name="baby_notification_text">Le micro écoute la chambre. Rien n\'est enregistré.</string>
+    <string name="baby_stopped_channel">Arrêt de la surveillance</string>
+    <string name="baby_stopped_title">Surveillance arrêtée</string>
+    <string name="baby_stopped_text">Android a interrompu le babyphone. Ouvrez l\'application pour relancer la surveillance.</string>
     <string name="baby_title">Téléphone bébé</string>
     <string name="baby_start">Démarrer la surveillance</string>
     <string name="baby_stop">Arrêter</string>

@@ -117,6 +117,7 @@ class BabyMonitorService : LifecycleService() {
     private var announcement: LanDiscovery.Registration? = null
     private var announcedName: String? = null
     private var remote: RemoteSignaling? = null
+    private var remoteHub: RemoteLinkHub? = null
     private var remoteKey: Pair<String, String>? = null
     private var remoteWatch: Job? = null
     private var localCaptureJob: Job? = null
@@ -143,7 +144,13 @@ class BabyMonitorService : LifecycleService() {
             stopSelf()
             return START_NOT_STICKY
         }
-        startInForeground()
+        if (!startInForeground()) {
+            // Relancé par le système en arrière-plan : Android refuse alors l'accès au micro.
+            // Mieux vaut s'arrêter franchement (le parent est prévenu de la coupure) que d'écouter du silence.
+            notifyStopped()
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (!started) {
             started = true
             acquireLocks()
@@ -417,8 +424,10 @@ class BabyMonitorService : LifecycleService() {
         val wanted = if (url != null && family != null) url to family else null
         if (wanted == remoteKey) return
         remoteWatch?.cancel()
+        remoteHub?.close()
         remote?.stop()
         remote = null
+        remoteHub = null
         remoteKey = wanted
         if (wanted == null) {
             BabyMonitorState.update { it.copy(remote = RemoteStatus.DISABLED, remoteDetail = null) }
@@ -434,7 +443,7 @@ class BabyMonitorService : LifecycleService() {
             onEnrolled = { lifecycleScope.launch { config = store.update { it.copy(enrollmentToken = null, remoteEnrolled = true) } } },
         )
         signaling.onOnline = { lifecycleScope.launch(serial) { syncRemoteDevices() } }
-        RemoteLinkHub(
+        remoteHub = RemoteLinkHub(
             remote = signaling,
             myId = cfg.deviceId,
             cipherFor = { id -> if (config?.device(id)?.role == DeviceRole.PARENT) AndroidLinkKeyStore.cipher(id) else null },
@@ -623,7 +632,28 @@ class BabyMonitorService : LifecycleService() {
         wifiLock?.takeIf { it.isHeld }?.release()
     }
 
-    private fun startInForeground() {
+    private fun notifyStopped() {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(STOPPED_CHANNEL_ID, getString(R.string.baby_stopped_channel), NotificationManager.IMPORTANCE_HIGH),
+        )
+        val open = packageManager.getLaunchIntentForPackage(packageName)?.let {
+            PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        }
+        manager.notify(
+            STOPPED_NOTIFICATION_ID,
+            NotificationCompat.Builder(this, STOPPED_CHANNEL_ID)
+                .setSmallIcon(fr.penpenic.babyphone.core.data.R.drawable.ic_stat_babyphone)
+                .setContentTitle(getString(R.string.baby_stopped_title))
+                .setContentText(getString(R.string.baby_stopped_text))
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build(),
+        )
+    }
+
+    /** @return `false` si Android refuse le service au premier plan (démarrage depuis l'arrière-plan). */
+    private fun startInForeground(): Boolean {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, getString(R.string.baby_channel_name), NotificationManager.IMPORTANCE_LOW),
@@ -645,11 +675,20 @@ class BabyMonitorService : LifecycleService() {
             // La caméra ne peut être ouverte en arrière-plan que si le service l'a déclarée en démarrant.
             if (hasPermission(Manifest.permission.CAMERA)) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
         }
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
+        return try {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
+            true
+        } catch (e: SecurityException) {
+            false
+        } catch (e: IllegalStateException) {
+            false // ForegroundServiceStartNotAllowedException (Android 12+)
+        }
     }
 
     companion object {
         private const val CHANNEL_ID = "baby_monitor"
+        private const val STOPPED_CHANNEL_ID = "baby_stopped"
+        private const val STOPPED_NOTIFICATION_ID = 6
         private const val NOTIFICATION_ID = 1
         private const val LOCAL_SAMPLE_RATE = 16_000
         private const val STATUS_INTERVAL_MS = 30_000L

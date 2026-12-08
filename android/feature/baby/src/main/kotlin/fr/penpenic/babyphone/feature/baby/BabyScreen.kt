@@ -1,9 +1,9 @@
 package fr.penpenic.babyphone.feature.baby
 
 import android.Manifest
-import android.app.Activity
 import android.os.Build
 import android.view.WindowManager
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -168,7 +168,7 @@ private fun PairingDialog(state: BabySnapshot) {
 @Composable
 private fun NightLightOverlay(light: NightLight) {
     val view = LocalView.current
-    val activity = LocalContext.current as? Activity
+    val activity = LocalActivity.current
     DisposableEffect(light) {
         view.keepScreenOn = true
         val window = activity?.window

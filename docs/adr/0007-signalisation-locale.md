@@ -1,6 +1,6 @@
 # ADR 0007 — Signalisation directe sur le Wi-Fi, sans le NAS
 
-- Statut : accepté
+- Statut : accepté ; risque levé par l'[ADR 0008](0008-appairage-tls-local.md)
 - Date : 2026-11-20
 
 ## Contexte

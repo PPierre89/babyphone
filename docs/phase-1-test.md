@@ -12,8 +12,7 @@
 
 1. **Téléphone bébé** : choisir « Téléphone bébé », puis « Démarrer la surveillance », et accepter le micro et les notifications.
 2. Sur ce même téléphone, désactiver l'optimisation de batterie pour Babyphone : *Paramètres → Applications → Babyphone → Batterie → Sans restriction*. Sur Samsung, Xiaomi ou Huawei, voir aussi [dontkillmyapp.com](https://dontkillmyapp.com).
-3. **Téléphone parent** : choisir « Téléphone parent ». Le téléphone bébé apparaît dans la liste au bout de quelques secondes ; toucher son nom.
-   S'il n'apparaît pas, saisir l'adresse affichée sur l'écran du téléphone bébé (ex. `192.168.1.20:41234`).
+3. **Appairage** (depuis la phase 2) : sur le téléphone bébé, « Appairer un parent » ; sur le téléphone parent, choisir « Téléphone parent » et scanner le QR code. Puis toucher « Écouter » sous le nom du téléphone bébé.
 4. Le statut passe à **« À l'écoute »**, et le téléphone bébé affiche « 1 parent à l'écoute ».
 
 ## Test 1 — Latence (test du clap)

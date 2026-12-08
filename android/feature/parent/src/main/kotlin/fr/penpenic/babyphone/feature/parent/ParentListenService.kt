@@ -226,6 +226,7 @@ class ParentListenService : LifecycleService() {
     // --- Une liaison, jusqu'à sa coupure ---
 
     private suspend fun runLink(audio: WebRtcEngine, link: PeerLink) = coroutineScope {
+        val linkScope = this
         val mode = ParentListenState.snapshot.value.mode
         var session: MediaPeerSession? = null
         var sessionJobs = emptyList<Job>()
@@ -254,7 +255,8 @@ class ParentListenService : LifecycleService() {
                     media.state.collect { state ->
                         when (state) {
                             SessionState.CONNECTED -> ParentListenState.update { it.copy(status = ListenStatus.LISTENING) }
-                            SessionState.FAILED -> launch {
+                            // Relance dans la portée de la liaison : celle de la session va être annulée.
+                            SessionState.FAILED -> linkScope.launch {
                                 delay(1_000)
                                 if (session === media) startMedia()
                             }

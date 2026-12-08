@@ -28,9 +28,3 @@
 		respond 404
 	}
 }
-
-# Notifications (ntfy). L'accès est refusé par défaut, un compte par téléphone.
-{$PUSH_DOMAIN} {
-	import securite
-	reverse_proxy ntfy:8080
-}

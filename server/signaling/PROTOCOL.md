@@ -1,68 +1,98 @@
 # Protocole de signalisation
 
-Connexion WebSocket : `wss://<domaine>/ws?family=<id>&device=<id>`
+Deux chemins, mêmes messages :
 
-- Identifiants : 8 à 64 caractères parmi `A-Z a-z 0-9 _ -`.
-- Phase 0 : la famille doit figurer dans `ALLOWED_FAMILIES`.
-- Phase 2 : l'appareil prouvera son identité en signant un défi avec sa clé Keystore.
-- Une requête portant un en-tête `Origin` (page web) est refusée.
+- **Wi-Fi de la maison** : le téléphone parent se connecte directement au téléphone bébé (TLS mutuel, clés épinglées à l'appairage). Le NAS n'intervient pas.
+- **À distance** : les deux téléphones se connectent au NAS (`wss://<domaine>/ws`), qui relaie des messages scellés de bout en bout.
+
+Le son et l'image passent ensuite en WebRTC (DTLS-SRTP), directement entre les téléphones ou par le relais TURN du NAS.
 
 ## Enveloppe
 
-Tous les messages sont des objets JSON texte :
+Tous les messages sont des objets JSON :
 
 ```json
-{ "type": "offer", "to": "bebe_chambre", "from": "parent_pierre", "payload": { } }
+{ "type": "offer", "to": "parent_pierre", "from": "bebe_chambre", "payload": { } }
 ```
 
 | Champ | Rôle |
 | --- | --- |
 | `type` | Type du message (voir ci-dessous). |
 | `to` | Appareil destinataire dans la même famille. Absent = toute la famille sauf l'émetteur. |
-| `from` | Toujours renseigné par le serveur ; la valeur envoyée par le client est écrasée. |
-| `payload` | Contenu opaque pour le serveur, jamais journalisé. Signé dès la phase 2, chiffré pour les alertes. |
+| `from` | Toujours renseigné par le serveur (ou par la connexion TLS en local) ; la valeur envoyée est ignorée. |
+| `payload` | Contenu. Via le NAS : `{"sealed": "<base64url>"}`, illisible pour le serveur. |
 
-## Messages relayés (client → client)
+Identifiants (famille, appareil) : 8 à 64 caractères parmi `A-Z a-z 0-9 _ -`. Les téléphones utilisent 128 bits aléatoires en hexadécimal.
 
-| Type | Usage |
-| --- | --- |
-| `offer` / `answer` | Description de session WebRTC (SDP). |
-| `ice` | Candidat ICE. |
-| `alert` | Pleurs ou bruit détectés par le téléphone bébé. |
-| `status` | Batterie, charge, qualité réseau du téléphone bébé. |
+## Messages entre téléphones
 
-Tout autre type envoyé par un client est refusé (`error` / `invalid_message`).
+| Type | Sens | Contenu |
+| --- | --- | --- |
+| `offer` / `answer` | parent → bébé / bébé → parent | Description de session WebRTC : `{"sdp": "…"}`. |
+| `ice` | les deux | Candidat ICE : `{"sdpMid", "sdpMLineIndex", "candidate"}`. |
+| `hangup` | parent → bébé | Fin de la session audio/vidéo ; la liaison (veille) reste ouverte. |
+| `status` | bébé → parents | À la connexion, toutes les 30 s et à chaque changement : `battery`, `charging`, `listeners`, `lullaby`, `lullabyEndsAtMillis`, `nightLight`, `screenVisible`, `detectionPaused`, `sensitivity`, `camera`. |
+| `alert` | bébé → parents | `{"kind": "cry" \| "noise", "levelDbfs", "at"}` (millisecondes Unix). |
+| `command` | parent → bébé | `{"action": "lullaby", "scape", "minutes", "volume"}`, `{"action": "nightlight", "on", "color", "brightness"}` ou `{"action": "sensitivity", "level"}`. Le bébé valide et borne chaque valeur. |
 
-## Messages émis par le serveur
+Négociation : le parent envoie `offer` — audio en réception + émission (le micro du parent ne s'ouvre que pendant « Parler »), vidéo en réception s'il la demande. Le bébé répond avec son micro, et sa caméra si l'offre contient une ligne vidéo. Changer d'avis (activer la vidéo) = `hangup` puis nouvelle offre.
+
+## Mode local (Wi-Fi)
+
+- Découverte mDNS : service `_babyphone._tcp`, attribut TXT `id` = identifiant du téléphone bébé ; à défaut, dernière adresse connue.
+- Transport : TLS 1.3 (1.2 sur Android 8-9) sur TCP. Chaque côté présente le certificat auto-signé de sa clé Keystore ; seules les clés échangées à l'appairage sont acceptées. Un message JSON par ligne (`\n`), 64 Kio maximum.
+- `ping` toutes les 10 s dans chaque sens ; sans rien recevoir pendant 30 s, la liaison est fermée.
+- Garde-fous : adresses privées uniquement, 6 connexions au plus, poignée de main TLS limitée à 10 s.
+
+### Appairage
+
+Le téléphone bébé affiche pendant 2 minutes un QR code :
+
+```
+babyphone://pair?v=2&fam=…&dev=…&name=…&key=<clé publique X.509>&lan=IP:port&sec=<secret 256 bits>&exp=…[&srv=wss://…]
+```
+
+1. Le parent ouvre une connexion TLS vers `lan`, en n'acceptant que la clé `key` du QR code. Pendant la fenêtre d'appairage, le bébé accepte une clé inconnue, mais cette connexion ne peut rien faire d'autre qu'appairer.
+2. Parent → bébé `pair_request` : `{"deviceId", "name", "proof"}` avec
+   `proof = HMAC-SHA256(sec, "babyphone-pair-v1" ‖ clé TLS du parent ‖ deviceId du parent ‖ deviceId du bébé)` (champs préfixés par leur longueur). Le secret ne circule jamais sur le réseau, et la preuve est liée à la clé présentée dans TLS.
+3. Bébé → parent `pair_accept` : `{"familyId", "babyId", "babyName", "linkKey", "serverUrl"}` — `linkKey` : clé AES-256 propre au couple, rangée dans l'Android Keystore des deux côtés. Ou `pair_reject` : `{"reason"}`.
+4. Le secret est à usage unique : la fenêtre se ferme au premier appairage réussi.
+
+## Via le NAS
+
+Connexion WebSocket : `wss://<domaine>/ws?family=<id>&device=<id>`. Une requête portant un en-tête `Origin` (page web) est refusée.
+
+### Authentification
+
+1. Serveur → appareil : `challenge` `{"nonce": "<256 bits base64url>"}`.
+2. Appareil → serveur, dans les 10 s :
+   - `auth` `{"signature"}` : signature ECDSA P-256 / SHA-256 (DER, base64url) de
+     `"babyphone-auth-v1\n" + family + "\n" + device + "\n" + nonce` avec la clé Keystore de l'appareil ;
+   - ou, pour créer la famille, `enroll` `{"token", "publicKey", "signature"}` : `token` = `ENROLLMENT_TOKEN` du NAS, `publicKey` = clé X.509 (base64url). Le premier appareil (le téléphone bébé) devient propriétaire de la famille.
+3. Serveur → appareil : `welcome` `{"peers": ["id", …], "iceServers": [{"urls", "username", "credential"}]}` (identifiants TURN valables 24 h), ou `error` puis fermeture.
+
+### Liste des appareils
+
+Le téléphone bébé propriétaire envoie `sync_devices` `{"devices": [{"id", "publicKey"}]}` à chaque connexion et après chaque appairage ou retrait : c'est la liste exacte des parents autorisés. Un parent retiré est déconnecté sur-le-champ.
+
+### Messages scellés
+
+Le `payload` des messages relayés vaut `{"sealed": base64url(iv ‖ AES-256-GCM(linkKey, {"t": horodatage, "p": payload}))}`, avec pour données associées `"babyphone-seal-v1|" + type + "|" + émetteur + "|" + destinataire`. Le destinataire refuse un message altéré, rejoué (nonce déjà vu) ou daté de plus de 2 minutes. Les messages à plusieurs parents sont scellés une fois par destinataire.
+
+### Messages du serveur
 
 | Type | Quand |
 | --- | --- |
-| `peers` | À la connexion : `{"peers": ["id1", "id2"]}`. |
+| `challenge`, `welcome` | Authentification, voir ci-dessus. |
 | `peer_joined` / `peer_left` | Un appareil de la famille se connecte ou se déconnecte (`from`). |
-| `error` | `{"code": "peer_offline" \| "invalid_message" \| "invalid_recipient" \| "text_only"}`. |
+| `error` | `{"code": …}` : `unauthorized`, `unknown_device`, `enrollment_refused`, `family_exists`, `family_full`, `not_owner`, `peer_offline`, `invalid_message`, `invalid_recipient`, `text_only`. |
 
-## Limites
+### Limites
 
 | Limite | Valeur | Dépassement |
 | --- | --- | --- |
 | Taille d'un message | 64 Kio | fermeture 1009 |
 | Débit | 20 messages/s, rafale de 40 | fermeture 1008 |
-| Appareils par famille | 8 | fermeture 1008 |
+| Appareils par famille | 8 | `family_full` |
+| Tentatives d'enrôlement (tout le serveur) | 1 toutes les 10 s, rafale de 5 | `enrollment_refused` |
 | Reconnexion d'un même appareil | — | l'ancienne connexion est fermée |
-
-## Mode local (Wi-Fi, sans NAS)
-
-Depuis la phase 1, le téléphone bébé expose la même signalisation directement sur le Wi-Fi (ADR 0007) :
-
-- Découverte mDNS : service `_babyphone._tcp`, ou adresse `IP:port` affichée sur le téléphone bébé.
-- Transport : TCP, un message JSON par ligne (`\n`), 64 Kio maximum par ligne.
-- `from` est imposé par la connexion (`parent-N` côté bébé, `bebe` côté parent) ; `to` est ignoré.
-- Types propres au mode local :
-
-| Type | Usage |
-| --- | --- |
-| `ping` | Envoyé par chaque côté toutes les 10 s ; sans aucun message reçu pendant 30 s, la connexion est fermée. Jamais transmis à l'application. |
-| `hangup` | Le parent arrête l'écoute. |
-
-- Négociation : le parent envoie `offer` (audio en réception seule), le bébé répond `answer` avec son micro, puis échange de `ice`.
-- Le bébé envoie `status` à la connexion puis toutes les 30 s (`battery`, `charging`, `listeners`), et `alert` quand un bruit est détecté (`kind`, `levelDbfs`, `at`).

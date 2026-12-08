@@ -12,6 +12,8 @@ COPY *.go ./
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/signaling .
+# Dossier des données, créé ici car l'image finale n'a pas de shell.
+RUN mkdir -p /out/data
 
 # Image finale : distroless, sans shell ni gestionnaire de paquets, utilisateur non root.
 FROM gcr.io/distroless/static-debian12:nonroot
@@ -21,6 +23,8 @@ LABEL org.opencontainers.image.title="babyphone-signaling" \
       org.opencontainers.image.source="https://github.com/PPierre89/babyphone" \
       org.opencontainers.image.version="${VERSION}"
 COPY --from=build /out/signaling /signaling
+# Le volume nommé hérite de ce propriétaire au premier lancement : le service peut y écrire sans être root.
+COPY --from=build --chown=65532:65532 /out/data /data
 USER nonroot:nonroot
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --retries=3 CMD ["/signaling", "-healthcheck"]

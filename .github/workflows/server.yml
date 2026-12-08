@@ -78,7 +78,7 @@ jobs:
       - name: Fichier .env de test
         run: |
           cp .env.example .env
-          sed -i 's/^ALLOWED_FAMILIES=$/ALLOWED_FAMILIES=0123456789abcdef/; s/^TURN_SECRET=$/TURN_SECRET=ci/; s/^PUBLIC_IP=$/PUBLIC_IP=203.0.113.1/' .env
+          sed -i 's/^ENROLLMENT_TOKEN=$/ENROLLMENT_TOKEN=code-enrolement-de-ci-1234/; s/^TURN_SECRET=$/TURN_SECRET=ci/; s/^TURN_URLS=$/TURN_URLS=turn:a.example.fr:3478/; s/^PUBLIC_IP=$/PUBLIC_IP=203.0.113.1/' .env
 
       - name: docker compose valide
         run: docker compose --env-file .env --profile remote config -q
@@ -86,6 +86,6 @@ jobs:
       - name: Caddyfile valide
         run: |
           docker run --rm \
-            -e SIGNALING_DOMAIN=a.example.fr -e PUSH_DOMAIN=b.example.fr -e ACME_EMAIL=ci@example.fr \
+            -e SIGNALING_DOMAIN=a.example.fr -e ACME_EMAIL=ci@example.fr \
             -v "$PWD/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
             caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile

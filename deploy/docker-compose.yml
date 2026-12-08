@@ -1,9 +1,10 @@
 # Services du babyphone sur le NAS.
 #
-#   docker compose --env-file .env up -d                     # signalisation + notifications
-#   docker compose --env-file .env --profile remote up -d    # + relais TURN pour l'accès en 4G (phase 4)
+#   docker compose --env-file .env up -d                     # signalisation (accès à distance, alertes)
+#   docker compose --env-file .env --profile remote up -d    # + relais TURN, pour la 4G et les réseaux stricts
 #
-# Seul Caddy publie des ports. Les autres services sont sur un réseau interne sans accès sortant.
+# Seul Caddy publie des ports (et coturn, qui doit voir les vraies adresses).
+# La signalisation est sur un réseau interne sans accès sortant.
 
 x-hardening: &hardening
   restart: unless-stopped
@@ -30,7 +31,6 @@ services:
       - "443:443/udp" # HTTP/3
     environment:
       SIGNALING_DOMAIN: ${SIGNALING_DOMAIN:?définir SIGNALING_DOMAIN dans .env}
-      PUSH_DOMAIN: ${PUSH_DOMAIN:?définir PUSH_DOMAIN dans .env}
       ACME_EMAIL: ${ACME_EMAIL:?définir ACME_EMAIL dans .env}
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
@@ -55,38 +55,20 @@ services:
       args:
         VERSION: ${SIGNALING_VERSION}
     environment:
-      ALLOWED_FAMILIES: ${ALLOWED_FAMILIES:?définir ALLOWED_FAMILIES dans .env}
+      ENROLLMENT_TOKEN: ${ENROLLMENT_TOKEN:?définir ENROLLMENT_TOKEN dans .env}
+      DATA_DIR: /data
+      TURN_SECRET: ${TURN_SECRET:-}
+      TURN_URLS: ${TURN_URLS:-}
+    volumes:
+      # Familles et clés publiques des téléphones (aucun secret) : à conserver lors des mises à jour.
+      - signaling_data:/data
     networks:
       - backend
     mem_limit: 64m
     pids_limit: 64
 
-  ntfy:
-    <<: *hardening
-    image: binwiederhier/ntfy:v2.11.0
-    command: serve
-    environment:
-      NTFY_BASE_URL: https://${PUSH_DOMAIN}
-      NTFY_BEHIND_PROXY: "true"
-      NTFY_LISTEN_HTTP: ":8080"
-      NTFY_CACHE_FILE: /var/lib/ntfy/cache.db
-      NTFY_AUTH_FILE: /var/lib/ntfy/user.db
-      NTFY_AUTH_DEFAULT_ACCESS: deny-all   # aucun sujet lisible ni publiable sans compte
-      NTFY_ENABLE_LOGIN: "true"
-      NTFY_ENABLE_SIGNUP: "false"
-      NTFY_UPSTREAM_BASE_URL: ""
-    volumes:
-      - ntfy_data:/var/lib/ntfy
-    networks:
-      - backend
-    mem_limit: 128m
-    healthcheck:
-      test: ["CMD-SHELL", "wget -q --tries=1 -O- http://localhost:8080/v1/health | grep -q true"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-
-  # Relais TURN, nécessaire seulement pour l'accès depuis la 4G (phase 4).
+  # Relais TURN : nécessaire quand les deux téléphones ne peuvent pas se joindre directement
+  # (4G, Wi-Fi d'entreprise). Il ne voit que des paquets chiffrés (DTLS-SRTP).
   # Il doit voir les vraies adresses : il utilise donc le réseau de l'hôte.
   coturn:
     <<: *hardening
@@ -106,9 +88,9 @@ services:
 networks:
   edge: {}
   backend:
-    internal: true # pas d'accès Internet sortant pour la signalisation et ntfy
+    internal: true # pas d'accès Internet sortant pour la signalisation
 
 volumes:
   caddy_data: {}
   caddy_config: {}
-  ntfy_data: {}
+  signaling_data: {}

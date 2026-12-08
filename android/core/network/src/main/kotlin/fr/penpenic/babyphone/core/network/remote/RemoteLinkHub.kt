@@ -5,6 +5,7 @@ import fr.penpenic.babyphone.core.network.PeerLink
 import fr.penpenic.babyphone.core.network.SignalingMessage
 import fr.penpenic.babyphone.core.network.Transport
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,9 +34,13 @@ class RemoteLinkHub(
 ) {
     private val links = mutableMapOf<String, RemotePeerLink>()
 
+    /** Un scelleur par appareil, gardé d'une liaison à l'autre : la mémoire anti-rejeu survit aux reconnexions. */
+    private val sealers = mutableMapOf<String, PayloadSealer>()
+    private val job: Job
+
     init {
         remote.onMessage = { message -> message.from?.let { linkInternal(it)?.deliver(message) } }
-        scope.launch {
+        job = scope.launch {
             combine(remote.state, remote.onlinePeers) { state, peers -> if (state is RemoteState.Online) peers else emptySet() }
                 .collect { online ->
                     val gone = synchronized(links) { links.keys.filter { it !in online } }
@@ -43,6 +48,13 @@ class RemoteLinkHub(
                     online.forEach { linkFor(it) }
                 }
         }
+    }
+
+    /** Arrête la distribution et ferme toutes les liaisons (changement de NAS, arrêt du service). */
+    fun close() {
+        job.cancel()
+        remote.onMessage = {}
+        synchronized(links) { links.values.toList() }.forEach { it.close() }
     }
 
     /** Liaison vers [peerId] s'il est en ligne et appairé. */
@@ -54,7 +66,8 @@ class RemoteLinkHub(
         val link = synchronized(links) {
             links[peerId]?.takeUnless { it.closed.value } ?: run {
                 val cipher = cipherFor(peerId) ?: return null
-                RemotePeerLink(peerId, PayloadSealer(cipher)).also {
+                val sealer = sealers.getOrPut(peerId) { PayloadSealer(cipher) }
+                RemotePeerLink(peerId, sealer).also {
                     links[peerId] = it
                     created = it
                 }
