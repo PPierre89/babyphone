@@ -1,0 +1,70 @@
+package fr.penpenic.babyphone.core.network
+
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+
+/** État du téléphone bébé, envoyé aux parents à la connexion puis toutes les 30 s et à chaque changement. */
+@Serializable
+data class BabyStatus(
+    val battery: Int? = null,
+    val charging: Boolean? = null,
+    val listeners: Int = 0,
+    /** Ambiance sonore en cours (nom de Soundscape), ou null. */
+    val lullaby: String? = null,
+    val lullabyEndsAtMillis: Long? = null,
+    val nightLight: Boolean = false,
+    /** L'écran du téléphone bébé est-il visible (veilleuse affichable) ? */
+    val screenVisible: Boolean = false,
+    val detectionPaused: Boolean = false,
+    val sensitivity: String? = null,
+    val camera: Boolean = false,
+)
+
+/** Alerte du téléphone bébé : `kind` vaut [KIND_CRY] ou [KIND_NOISE]. */
+@Serializable
+data class AlertPayload(val kind: String, val levelDbfs: Double, val at: Long) {
+    companion object {
+        const val KIND_CRY = "cry"
+        const val KIND_NOISE = "noise"
+    }
+}
+
+/**
+ * Commande d'un parent : [action] vaut [LULLABY], [NIGHT_LIGHT] ou [SENSITIVITY].
+ * Les champs inutiles pour une action sont ignorés ; le bébé valide chaque valeur.
+ */
+@Serializable
+data class CommandPayload(
+    val action: String,
+    val scape: String? = null,
+    val minutes: Int? = null,
+    val volume: Double? = null,
+    val on: Boolean? = null,
+    val color: String? = null,
+    val brightness: Double? = null,
+    val level: String? = null,
+) {
+    companion object {
+        const val LULLABY = "lullaby"
+        const val NIGHT_LIGHT = "nightlight"
+        const val SENSITIVITY = "sensitivity"
+    }
+}
+
+private val payloadJson = Json {
+    ignoreUnknownKeys = true
+    explicitNulls = false
+    encodeDefaults = true
+}
+
+fun <T> encodePayload(serializer: KSerializer<T>, value: T): JsonElement = payloadJson.encodeToJsonElement(serializer, value)
+
+/** Décode un payload ; `null` s'il est absent ou malformé (message d'un pair d'une autre version, par exemple). */
+fun <T> SignalingMessage.decodePayload(serializer: KSerializer<T>): T? =
+    payload?.let { runCatching { payloadJson.decodeFromJsonElement(serializer, it) }.getOrNull() }
+
+fun BabyStatus.toMessage() = SignalingMessage(type = SignalingMessage.STATUS, payload = encodePayload(BabyStatus.serializer(), this))
+fun AlertPayload.toMessage() = SignalingMessage(type = SignalingMessage.ALERT, payload = encodePayload(AlertPayload.serializer(), this))
+fun CommandPayload.toMessage() = SignalingMessage(type = SignalingMessage.COMMAND, payload = encodePayload(CommandPayload.serializer(), this))

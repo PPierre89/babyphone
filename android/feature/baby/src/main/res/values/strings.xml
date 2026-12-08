@@ -5,16 +5,63 @@
     <string name="baby_notification_text">Le micro écoute la chambre. Rien n\'est enregistré.</string>
     <string name="baby_title">Téléphone bébé</string>
     <string name="baby_start">Démarrer la surveillance</string>
-    <string name="baby_stop">Arrêter la surveillance</string>
+    <string name="baby_stop">Arrêter</string>
+    <string name="baby_monitoring">Surveillance active</string>
     <string name="baby_level">Niveau sonore : %1$d dBFS</string>
-    <string name="baby_last_trigger">Bruit détecté à %1$s</string>
-    <string name="baby_no_trigger">Aucun bruit détecté</string>
+    <string name="baby_last_cry">Pleurs détectés à %1$s</string>
+    <string name="baby_last_noise">Bruit détecté à %1$s</string>
+    <string name="baby_no_trigger">Rien détecté pour l\'instant</string>
     <string name="baby_mic_denied">L\'accès au micro est nécessaire pour surveiller la chambre.</string>
-    <string name="baby_plug_hint">Gardez ce téléphone branché et posé à plus d\'un mètre du lit.</string>
+    <string name="baby_plug_hint">Branchez ce téléphone et posez-le à plus d\'un mètre du lit. La caméra est facultative : elle ne s\'allume que si un parent demande l\'image.</string>
     <string name="baby_no_listener">Aucun parent à l\'écoute</string>
     <plurals name="baby_listeners">
         <item quantity="one">%1$d parent à l\'écoute</item>
         <item quantity="other">%1$d parents à l\'écoute</item>
     </plurals>
-    <string name="baby_address">Adresse à saisir sur le téléphone parent si besoin : %1$s</string>
+    <string name="baby_remote_listeners">dont %1$d à distance</string>
+    <string name="baby_camera_on">Caméra allumée à la demande d\'un parent</string>
+    <string name="baby_detection_paused">Détection en pause pendant la berceuse</string>
+
+    <string name="baby_pair_button">Appairer un parent</string>
+    <string name="baby_pair_title">Appairer un téléphone parent</string>
+    <string name="baby_pair_scan">Sur le téléphone parent, choisissez « Appairer » et scannez ce code. Les deux téléphones doivent être sur le même Wi-Fi.</string>
+    <string name="baby_pair_expires">Valable encore %1$d s, pour un seul téléphone.</string>
+    <string name="baby_pair_done">%1$s est appairé. Il peut maintenant écouter et recevoir les alertes.</string>
+    <string name="baby_pair_close">Fermer</string>
+    <string name="baby_pairing_no_wifi">Connectez ce téléphone au Wi-Fi de la maison pour l\'appairer.</string>
+    <string name="baby_pairing_refused">Appairage refusé : code expiré ou invalide. Affichez un nouveau QR code.</string>
+
+    <string name="baby_night_light">Veilleuse</string>
+    <string name="baby_night_light_tap">Touchez l\'écran pour éteindre la veilleuse</string>
+    <string name="baby_brightness">Luminosité</string>
+    <string name="baby_turn_on">Allumer</string>
+    <string name="baby_turn_off">Arrêter</string>
+    <string name="baby_lullaby">Berceuses et bruits apaisants</string>
+    <string name="baby_lullaby_playing">En cours : %1$s, jusqu\'à %2$s</string>
+    <string name="baby_minutes">%1$d min</string>
+    <string name="baby_volume">Volume</string>
+    <string name="baby_play">Lancer</string>
+
+    <string name="baby_settings">Réglages</string>
+    <string name="baby_name">Nom de la chambre</string>
+    <string name="baby_save">Enregistrer</string>
+    <string name="baby_sensitivity">Sensibilité de la détection</string>
+    <string name="baby_sensitivity_low">Faible</string>
+    <string name="baby_sensitivity_medium">Moyenne</string>
+    <string name="baby_sensitivity_high">Élevée</string>
+    <string name="baby_front_camera">Utiliser la caméra avant</string>
+    <string name="baby_parents">Téléphones parents appairés</string>
+    <string name="baby_no_parent">Aucun pour l\'instant : touchez « Appairer un parent ».</string>
+    <string name="baby_forget">Retirer</string>
+
+    <string name="baby_remote">Accès à distance (NAS)</string>
+    <string name="baby_remote_help">Pour écouter hors de la maison. Le NAS relaie les messages sans pouvoir les lire. Le code d\'enrôlement est dans le fichier .env du NAS (ENROLLMENT_TOKEN) et n\'est demandé qu\'une fois.</string>
+    <string name="baby_remote_url">Adresse du NAS (wss://…)</string>
+    <string name="baby_remote_token">Code d\'enrôlement</string>
+    <string name="baby_remote_disable">Désactiver</string>
+    <string name="baby_remote_disabled">Désactivé : écoute sur le Wi-Fi uniquement.</string>
+    <string name="baby_remote_connecting">Connexion au NAS…</string>
+    <string name="baby_remote_online">Connecté au NAS.</string>
+    <string name="baby_remote_offline">NAS injoignable (%1$s). Nouvel essai automatique.</string>
+    <string name="baby_remote_refused">Refusé par le NAS (%1$s). Vérifiez l\'adresse et le code d\'enrôlement.</string>
 </resources>

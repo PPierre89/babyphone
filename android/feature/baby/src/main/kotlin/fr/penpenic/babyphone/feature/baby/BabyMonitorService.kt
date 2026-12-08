@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -14,6 +15,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
@@ -23,59 +25,121 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
+import fr.penpenic.babyphone.core.crypto.AndroidDeviceKeyStore
+import fr.penpenic.babyphone.core.crypto.AndroidLinkKeyStore
+import fr.penpenic.babyphone.core.crypto.LinkKeys
+import fr.penpenic.babyphone.core.crypto.PairingProof
+import fr.penpenic.babyphone.core.crypto.Secrets
+import fr.penpenic.babyphone.core.data.BabyphoneStore
+import fr.penpenic.babyphone.core.data.DeviceRole
+import fr.penpenic.babyphone.core.data.LocalConfig
+import fr.penpenic.babyphone.core.data.PairedDevice
+import fr.penpenic.babyphone.core.data.Sensitivity
 import fr.penpenic.babyphone.core.detection.LoudnessDetector
-import fr.penpenic.babyphone.core.media.AudioPeerSession
+import fr.penpenic.babyphone.core.detection.SoundDetector
+import fr.penpenic.babyphone.core.detection.SoundKind
+import fr.penpenic.babyphone.core.media.EngineRole
+import fr.penpenic.babyphone.core.media.MediaPeerSession
 import fr.penpenic.babyphone.core.media.SessionState
-import fr.penpenic.babyphone.core.media.WebRtcAudioEngine
+import fr.penpenic.babyphone.core.media.Soundscape
+import fr.penpenic.babyphone.core.media.WebRtcEngine
 import fr.penpenic.babyphone.core.media.payloadObject
+import fr.penpenic.babyphone.core.network.AlertPayload
+import fr.penpenic.babyphone.core.network.BabyStatus
+import fr.penpenic.babyphone.core.network.CommandPayload
+import fr.penpenic.babyphone.core.network.PeerLink
 import fr.penpenic.babyphone.core.network.SignalingMessage
+import fr.penpenic.babyphone.core.network.Transport
+import fr.penpenic.babyphone.core.network.decodePayload
 import fr.penpenic.babyphone.core.network.lan.LanConnection
 import fr.penpenic.babyphone.core.network.lan.LanDiscovery
 import fr.penpenic.babyphone.core.network.lan.LanSignalingServer
+import fr.penpenic.babyphone.core.network.remote.IceServerConfig
+import fr.penpenic.babyphone.core.network.remote.RemoteLinkHub
+import fr.penpenic.babyphone.core.network.remote.RemoteSignaling
+import fr.penpenic.babyphone.core.network.remote.RemoteState
+import fr.penpenic.babyphone.core.network.tls.PinnedTls
+import fr.penpenic.babyphone.core.network.toMessage
+import fr.penpenic.babyphone.feature.pairing.PairingMessages
+import fr.penpenic.babyphone.feature.pairing.PairingPayload
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import org.webrtc.AudioTrack
 import java.net.Inet4Address
 
 /**
  * Service au premier plan du téléphone bébé.
  *
- * - Sans parent à l'écoute : capte le micro localement et détecte le bruit. Rien ne sort du téléphone.
- * - Un parent se connecte (Wi-Fi local) : le micro passe par WebRTC, chiffré de bout en bout,
+ * - Sans parent à l'écoute : capte le micro localement et détecte pleurs et bruits. Rien ne sort du téléphone,
+ *   sauf les alertes envoyées aux parents en veille.
+ * - Un parent écoute : le micro (et la caméra s'il la demande) passe par WebRTC, chiffré de bout en bout,
  *   et la détection continue sur les mêmes échantillons. Plusieurs parents peuvent écouter.
- * Le son n'est jamais enregistré sur le stockage.
+ * - Liaisons : Wi-Fi direct (TLS mutuel épinglé) et, si configuré, via le NAS (messages scellés).
+ * - Appairage : QR code affiché deux minutes, secret à usage unique.
+ * Le son et l'image ne sont jamais enregistrés.
+ *
+ * Tout l'état est modifié sur un seul fil ([serial]) : pas de verrou à gérer.
  */
 class BabyMonitorService : LifecycleService() {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val serial = Dispatchers.Default.limitedParallelism(1)
 
-    private val detector = LoudnessDetector(sampleRateHz = LOCAL_SAMPLE_RATE)
-    private var engine: WebRtcAudioEngine? = null
+    private val store by lazy { BabyphoneStore.get(this) }
+    private val identity by lazy { AndroidDeviceKeyStore.get(this) }
+    private val detector = SoundDetector()
+
+    @Volatile
+    private var config: LocalConfig? = null
+
+    private var engine: WebRtcEngine? = null
     private var microphone: AudioTrack? = null
-    private var server: LanSignalingServer? = null
+    private var camera: WebRtcEngine.Camera? = null
+    private var lan: LanSignalingServer? = null
+    private var lanPort = 0
     private var announcement: LanDiscovery.Registration? = null
+    private var announcedName: String? = null
+    private var remote: RemoteSignaling? = null
+    private var remoteKey: Pair<String, String>? = null
+    private var remoteWatch: Job? = null
     private var localCaptureJob: Job? = null
-    private var statusJob: Job? = null
-    private val connections = mutableMapOf<String, LanConnection>()
-    private val sessions = mutableMapOf<String, AudioPeerSession>()
+    private val links = mutableMapOf<String, PeerLink>()
+    private val sessions = mutableMapOf<String, Session>()
+
+    @Volatile
+    private var pairing: PairingWindow? = null
+    private var lullaby: LullabyPlayer? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var started = false
 
+    @Volatile
+    private var lastLevelAt = 0L
+
+    private class Session(val media: MediaPeerSession, val video: Boolean)
+
+    private class PairingWindow(val secret: ByteArray, val expiresAtMillis: Long)
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
-        if (intent?.action == ACTION_STOP || !hasMicPermission()) {
+        if (intent?.action == ACTION_STOP || !hasPermission(Manifest.permission.RECORD_AUDIO)) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -83,112 +147,393 @@ class BabyMonitorService : LifecycleService() {
         if (!started) {
             started = true
             acquireLocks()
+            lullaby = LullabyPlayer(lifecycleScope) { lifecycleScope.launch(serial) { onLullabyStopped() } }
             lifecycleScope.launch(serial) { startMonitoring() }
         }
-        BabyMonitorState.setRunning(true)
+        when (intent?.action) {
+            ACTION_PAIR -> lifecycleScope.launch(serial) { openPairing() }
+            ACTION_CANCEL_PAIR -> lifecycleScope.launch(serial) { closePairing() }
+            ACTION_COMMAND -> {
+                val command = CommandPayload(
+                    action = intent.getStringExtra(EXTRA_ACTION).orEmpty(),
+                    scape = intent.getStringExtra(EXTRA_SCAPE),
+                    minutes = intent.getIntExtra(EXTRA_MINUTES, 30),
+                    volume = intent.getDoubleExtra(EXTRA_VOLUME, 0.6),
+                    on = intent.getBooleanExtra(EXTRA_ON, false),
+                    color = intent.getStringExtra(EXTRA_COLOR),
+                    brightness = intent.getDoubleExtra(EXTRA_BRIGHTNESS, 0.3),
+                )
+                lifecycleScope.launch(serial) { applyCommand(command) }
+            }
+        }
         return START_STICKY
     }
 
     override fun onDestroy() {
+        lullaby?.stop()
         announcement?.unregister()
-        server?.stop()
-        statusJob?.cancel()
-        localCaptureJob?.cancel()
-        sessions.values.forEach { it.close() }
-        connections.values.forEach { it.close() }
+        lan?.stop()
+        remote?.stop()
+        sessions.values.forEach { it.media.close() }
+        links.values.forEach { it.close() }
+        camera?.close()
         microphone?.dispose()
         engine?.dispose()
         releaseLocks()
-        BabyMonitorState.setRunning(false)
+        BabyMonitorState.reset()
         super.onDestroy()
     }
 
-    private fun startMonitoring() {
-        engine = WebRtcAudioEngine(this) { pcm, rate -> analyse(pcm, rate) }
+    private suspend fun startMonitoring() {
+        val cfg = store.current().let { if (it.familyId == null) store.update { c -> c.copy(familyId = Secrets.randomId()) } else it }
+        config = cfg
+        detector.thresholdDbfs = cfg.sensitivity.thresholdDbfs
+        engine = WebRtcEngine(this, EngineRole.BABY) { pcm, rate -> analyse(pcm, rate) }
         startLocalCapture()
 
-        val lan = LanSignalingServer(lifecycleScope, onConnection = { connection ->
-            lifecycleScope.launch(serial) { handleParent(connection) }
-        })
-        val port = lan.start()
-        server = lan
-        announcement = LanDiscovery(this).announce("Bébé · ${Build.MODEL}", port)
-        BabyMonitorState.setAddress(localIpv4()?.let { "$it:$port" })
+        val tls = PinnedTls.context(identity) { key -> knownParent(key) != null || pairingOpen() }
+        val server = LanSignalingServer(
+            scope = lifecycleScope,
+            tls = tls,
+            identify = { key -> knownParent(key)?.id ?: if (pairingOpen()) PAIRING_PREFIX + Secrets.randomId() else null },
+            onConnection = { connection -> lifecycleScope.launch(serial) { handleLink(connection) } },
+        )
+        lanPort = server.start()
+        lan = server
+        announce(cfg)
+        BabyMonitorState.update { it.copy(running = true, address = localIpv4()?.let { ip -> "$ip:$lanPort" }) }
 
-        statusJob = lifecycleScope.launch(serial) {
+        lifecycleScope.launch { store.config.collect { next -> withContext(serial) { onConfig(next) } } }
+        lifecycleScope.launch { BabyMonitorState.screenVisible.collect { withContext(serial) { broadcastStatus() } } }
+        lifecycleScope.launch {
+            BabyMonitorState.snapshot.map { it.nightLight != null }.distinctUntilChanged().collect { withContext(serial) { broadcastStatus() } }
+        }
+        lifecycleScope.launch(serial) {
             while (currentCoroutineContext().isActive) {
-                broadcast(statusMessage())
                 delay(STATUS_INTERVAL_MS)
+                broadcastStatus()
             }
         }
+        onConfig(cfg)
     }
 
-    /** Une connexion parent : négociation WebRTC, puis nettoyage à la déconnexion. */
-    private suspend fun handleParent(connection: LanConnection) {
-        connections[connection.id] = connection
-        connection.send(statusMessage())
-        try {
-            connection.incoming.collect { message ->
-                when (message.type) {
-                    SignalingMessage.OFFER -> startSession(connection, message)
-                    SignalingMessage.ICE -> sessions[connection.id]?.addRemoteCandidate(message.payloadObject())
-                    SignalingMessage.HANGUP -> connection.close()
+    // --- Configuration ---
+
+    private fun onConfig(cfg: LocalConfig) {
+        val previous = config
+        config = cfg
+        detector.thresholdDbfs = cfg.sensitivity.thresholdDbfs
+        if (cfg.deviceName != announcedName) announce(cfg)
+        // Un parent retiré perd immédiatement l'accès.
+        val parents = cfg.parents.map { it.id }.toSet()
+        links.entries.filter { it.value.peerId !in parents && !it.value.peerId.startsWith(PAIRING_PREFIX) }.forEach { it.value.close() }
+        restartRemote(cfg)
+        if (previous != null && previous.parents != cfg.parents) syncRemoteDevices()
+        broadcastStatus()
+    }
+
+    private fun announce(cfg: LocalConfig) {
+        if (lanPort == 0) return
+        announcement?.unregister()
+        announcement = LanDiscovery(this).announce(cfg.deviceName, lanPort, cfg.deviceId)
+        announcedName = cfg.deviceName
+    }
+
+    private fun knownParent(publicKey: ByteArray): PairedDevice? {
+        val encoded = Secrets.b64(publicKey)
+        return config?.parents?.firstOrNull { it.publicKey == encoded }
+    }
+
+    // --- Liaisons et sessions ---
+
+    private fun handleLink(link: PeerLink) {
+        if (link.peerId.startsWith(PAIRING_PREFIX)) {
+            lifecycleScope.launch(serial) {
+                val request = withTimeoutOrNull(PAIRING_REQUEST_TIMEOUT_MS) { link.incoming.first { it.type == SignalingMessage.PAIR_REQUEST } }
+                if (request != null && link is LanConnection) completePairing(link, request)
+                delay(500) // laisse partir la réponse
+                link.close()
+            }
+            return
+        }
+        val key = "${link.transport}/${link.peerId}"
+        links.remove(key)?.close()
+        links[key] = link
+        updateListeners()
+        link.send(status().toMessage())
+        lifecycleScope.launch(serial) {
+            try {
+                link.incoming.collect { message -> onMessage(key, link, message) }
+            } finally {
+                withContext(NonCancellable) {
+                    if (links[key] === link) links.remove(key)
+                    endSession(key)
+                    updateListeners()
                 }
             }
-        } finally {
-            withContext(serial) { endSession(connection.id) }
         }
     }
 
-    private suspend fun startSession(connection: LanConnection, offer: SignalingMessage) {
-        sessions.remove(connection.id)?.close()
+    private suspend fun onMessage(key: String, link: PeerLink, message: SignalingMessage) {
+        when (message.type) {
+            SignalingMessage.OFFER -> startSession(key, link, message)
+            SignalingMessage.ICE -> sessions[key]?.media?.addRemoteCandidate(message.payloadObject())
+            SignalingMessage.HANGUP -> endSession(key)
+            SignalingMessage.COMMAND -> message.decodePayload(CommandPayload.serializer())?.let { applyCommand(it) }
+            SignalingMessage.PAIR_REQUEST -> if (link is LanConnection) completePairing(link, message)
+        }
+    }
+
+    private suspend fun startSession(key: String, link: PeerLink, offer: SignalingMessage) {
+        endSession(key)
         stopLocalCapture() // un seul usage du micro à la fois : WebRTC prend le relais
-        val session = AudioPeerSession(requireNotNull(engine), connection::send)
-        sessions[connection.id] = session
-        BabyMonitorState.setListeners(sessions.size)
+        val audio = engine ?: return
+        val ice: List<IceServerConfig> = if (link.transport == Transport.REMOTE) remoteIceServers() else emptyList()
+        val media = MediaPeerSession(audio, ice, link::send)
+        val wantsVideo = offer.payloadObject()["sdp"]?.jsonPrimitive?.contentOrNull?.contains("m=video") == true
+        sessions[key] = Session(media, wantsVideo)
+        updateListeners()
         try {
-            session.answerWithMicrophone(offer.payloadObject(), microphoneTrack())
+            media.answer(offer.payloadObject(), microphoneTrack()) { if (wantsVideo) ensureCamera()?.track else null }
         } catch (e: IllegalStateException) {
-            connection.close()
+            endSession(key)
             return
         }
         lifecycleScope.launch(serial) {
-            session.state.first { it == SessionState.FAILED || it == SessionState.CLOSED }
-            connection.close()
+            media.state.first { it == SessionState.FAILED || it == SessionState.CLOSED }
+            if (sessions[key]?.media === media) endSession(key)
         }
+        broadcastStatus()
     }
 
-    private fun endSession(id: String) {
-        connections.remove(id)
-        sessions.remove(id)?.close()
-        BabyMonitorState.setListeners(sessions.size)
+    private fun endSession(key: String) {
+        val session = sessions.remove(key) ?: return
+        session.media.close()
+        if (sessions.values.none { it.video }) closeCamera()
+        updateListeners()
         if (sessions.isEmpty() && started) startLocalCapture()
+        broadcastStatus()
+    }
+
+    private fun updateListeners() {
+        BabyMonitorState.update { state ->
+            state.copy(
+                localListeners = sessions.keys.count { it.startsWith(Transport.LOCAL.name) },
+                remoteListeners = sessions.keys.count { it.startsWith(Transport.REMOTE.name) },
+            )
+        }
     }
 
     private fun microphoneTrack(): AudioTrack =
-        microphone ?: requireNotNull(engine).createMicrophoneTrack().also { microphone = it }
+        microphone ?: requireNotNull(engine).createMicrophoneTrack("baby-mic").also { microphone = it }
 
-    private fun broadcast(message: SignalingMessage) {
-        connections.values.forEach { it.send(message) }
+    private fun ensureCamera(): WebRtcEngine.Camera? {
+        camera?.let { return it }
+        if (!hasPermission(Manifest.permission.CAMERA)) return null
+        return runCatching { engine?.openCamera(front = config?.useFrontCamera == true) }.getOrNull()?.also {
+            camera = it
+            BabyMonitorState.update { s -> s.copy(cameraOn = true) }
+        }
     }
 
-    private fun analyse(pcm: ShortArray, sampleRate: Int) {
-        BabyMonitorState.setLevel(LoudnessDetector.levelDbfs(pcm))
-        val trigger = detector.process(pcm, sampleRate) ?: return
-        val now = System.currentTimeMillis()
-        BabyMonitorState.triggered(now)
-        lifecycleScope.launch(serial) {
-            broadcast(
-                SignalingMessage(
-                    type = SignalingMessage.ALERT,
-                    payload = buildJsonObject {
-                        put("kind", JsonPrimitive("noise"))
-                        put("levelDbfs", JsonPrimitive(trigger.levelDbfs))
-                        put("at", JsonPrimitive(now))
-                    },
-                ),
-            )
+    private fun closeCamera() {
+        camera?.close()
+        camera = null
+        BabyMonitorState.update { it.copy(cameraOn = false) }
+    }
+
+    private fun broadcast(message: SignalingMessage) {
+        links.values.forEach { it.send(message) }
+    }
+
+    private fun broadcastStatus() {
+        if (links.isNotEmpty()) broadcast(status().toMessage())
+    }
+
+    // --- Appairage ---
+
+    private fun pairingOpen(): Boolean = pairing?.let { it.expiresAtMillis > System.currentTimeMillis() } == true
+
+    private fun openPairing() {
+        val cfg = config ?: return
+        val family = cfg.familyId ?: return
+        val ip = localIpv4()
+        if (ip == null || lanPort == 0) {
+            BabyMonitorState.update { it.copy(pairingError = getString(R.string.baby_pairing_no_wifi)) }
+            return
         }
+        val secret = Secrets.randomBytes(PairingPayload.SECRET_BYTES)
+        val expiresAt = System.currentTimeMillis() / 1000 + PairingPayload.VALIDITY_SECONDS
+        val window = PairingWindow(secret, expiresAt * 1000)
+        pairing = window
+        val payload = PairingPayload(family, cfg.deviceId, cfg.deviceName, identity.publicKey(), ip, lanPort, secret, expiresAt, cfg.serverUrl)
+        BabyMonitorState.update { it.copy(pairing = payload, pairedParentName = null, pairingError = null) }
+        lifecycleScope.launch(serial) {
+            delay(PairingPayload.VALIDITY_SECONDS * 1000)
+            if (pairing === window) closePairing()
+        }
+    }
+
+    private fun closePairing() {
+        pairing = null
+        BabyMonitorState.update { it.copy(pairing = null) }
+    }
+
+    /** Vérifie la preuve du parent, l'enregistre et lui transmet la clé de lien. Usage unique du QR code. */
+    private suspend fun completePairing(connection: LanConnection, message: SignalingMessage) {
+        val cfg = config ?: return
+        val window = pairing?.takeIf { it.expiresAtMillis > System.currentTimeMillis() }
+        val request = PairingMessages.parseRequest(message.payloadObject())
+        if (window == null || request == null || request.deviceId == cfg.deviceId ||
+            !PairingProof.verify(window.secret, connection.peerPublicKey, request.deviceId, cfg.deviceId, request.proof)
+        ) {
+            connection.send(PairingMessages.reject(getString(R.string.baby_pairing_refused)))
+            BabyMonitorState.update { it.copy(pairingError = getString(R.string.baby_pairing_refused)) }
+            return
+        }
+        pairing = null
+        val linkKey = LinkKeys.generate()
+        AndroidLinkKeyStore.save(request.deviceId, linkKey.copyOf())
+        config = store.upsert(
+            PairedDevice(
+                id = request.deviceId,
+                name = request.name,
+                role = DeviceRole.PARENT,
+                publicKey = Secrets.b64(connection.peerPublicKey),
+                pairedAtMillis = System.currentTimeMillis(),
+            ),
+        )
+        connection.send(PairingMessages.accept(PairingMessages.Accept(cfg.familyId!!, cfg.deviceId, cfg.deviceName, linkKey, cfg.serverUrl)))
+        linkKey.fill(0)
+        BabyMonitorState.update { it.copy(pairing = null, pairedParentName = request.name, pairingError = null) }
+        syncRemoteDevices()
+    }
+
+    // --- Accès à distance (NAS) ---
+
+    private fun restartRemote(cfg: LocalConfig) {
+        val url = cfg.serverUrl
+        val family = cfg.familyId
+        val wanted = if (url != null && family != null) url to family else null
+        if (wanted == remoteKey) return
+        remoteWatch?.cancel()
+        remote?.stop()
+        remote = null
+        remoteKey = wanted
+        if (wanted == null) {
+            BabyMonitorState.update { it.copy(remote = RemoteStatus.DISABLED, remoteDetail = null) }
+            return
+        }
+        val signaling = RemoteSignaling(
+            serverUrl = wanted.first,
+            familyId = wanted.second,
+            deviceId = cfg.deviceId,
+            identity = identity,
+            scope = lifecycleScope,
+            enrollmentToken = { config?.takeIf { !it.remoteEnrolled }?.enrollmentToken },
+            onEnrolled = { lifecycleScope.launch { config = store.update { it.copy(enrollmentToken = null, remoteEnrolled = true) } } },
+        )
+        signaling.onOnline = { lifecycleScope.launch(serial) { syncRemoteDevices() } }
+        RemoteLinkHub(
+            remote = signaling,
+            myId = cfg.deviceId,
+            cipherFor = { id -> if (config?.device(id)?.role == DeviceRole.PARENT) AndroidLinkKeyStore.cipher(id) else null },
+            scope = lifecycleScope,
+            onLink = { link -> lifecycleScope.launch(serial) { handleLink(link) } },
+        )
+        remote = signaling
+        remoteWatch = lifecycleScope.launch {
+            signaling.state.collect { state ->
+                val (status, detail) = when (state) {
+                    RemoteState.Connecting -> RemoteStatus.CONNECTING to null
+                    is RemoteState.Online -> RemoteStatus.ONLINE to null
+                    is RemoteState.Offline -> RemoteStatus.OFFLINE to state.reason
+                    is RemoteState.Refused -> RemoteStatus.REFUSED to state.code
+                }
+                BabyMonitorState.update { it.copy(remote = status, remoteDetail = detail) }
+            }
+        }
+        signaling.start()
+    }
+
+    /** Déclare au NAS la liste exacte des parents appairés : un parent oublié y perd l'accès. */
+    private fun syncRemoteDevices() {
+        val signaling = remote ?: return
+        val parents = config?.parents.orEmpty()
+        signaling.send(
+            SignalingMessage(
+                type = SignalingMessage.SYNC_DEVICES,
+                payload = buildJsonObject {
+                    put(
+                        "devices",
+                        JsonArray(
+                            parents.map { p ->
+                                buildJsonObject {
+                                    put("id", JsonPrimitive(p.id))
+                                    put("publicKey", JsonPrimitive(p.publicKey))
+                                }
+                            },
+                        ),
+                    )
+                },
+            ),
+        )
+    }
+
+    private fun remoteIceServers(): List<IceServerConfig> = (remote?.state?.value as? RemoteState.Online)?.iceServers.orEmpty()
+
+    // --- Commandes (parents ou écran du bébé) ---
+
+    private fun applyCommand(command: CommandPayload) {
+        when (command.action) {
+            CommandPayload.LULLABY -> {
+                val scape = Soundscape.fromName(command.scape)
+                if (scape == null) {
+                    lullaby?.stop()
+                    onLullabyStopped()
+                } else {
+                    val minutes = (command.minutes ?: 30).coerceIn(1, 240)
+                    lullaby?.play(scape, minutes, (command.volume ?: 0.6).coerceIn(0.05, 1.0))
+                    detector.paused = true
+                    BabyMonitorState.update { it.copy(lullaby = scape, lullabyEndsAtMillis = System.currentTimeMillis() + minutes * 60_000L) }
+                }
+            }
+            CommandPayload.NIGHT_LIGHT -> BabyMonitorState.update {
+                it.copy(
+                    nightLight = if (command.on == true) {
+                        NightLight(NightLightColor.fromName(command.color) ?: NightLightColor.WARM, (command.brightness ?: 0.3).toFloat().coerceIn(0.02f, 1f))
+                    } else {
+                        null
+                    },
+                )
+            }
+            CommandPayload.SENSITIVITY -> Sensitivity.entries.firstOrNull { it.name == command.level }?.let { level ->
+                lifecycleScope.launch { store.update { it.copy(sensitivity = level) } }
+            }
+        }
+        broadcastStatus()
+    }
+
+    private fun onLullabyStopped() {
+        detector.paused = false
+        detector.reset()
+        BabyMonitorState.update { it.copy(lullaby = null, lullabyEndsAtMillis = null) }
+        broadcastStatus()
+    }
+
+    // --- Détection ---
+
+    private fun analyse(pcm: ShortArray, sampleRate: Int) {
+        val now = System.currentTimeMillis()
+        if (now - lastLevelAt >= LEVEL_REFRESH_MS) {
+            lastLevelAt = now
+            val level = LoudnessDetector.levelDbfs(pcm)
+            BabyMonitorState.update { it.copy(levelDbfs = level) }
+        }
+        val detection = detector.process(pcm, sampleRate) ?: return
+        BabyMonitorState.update { it.copy(lastDetectionAtMillis = now, lastDetectionKind = detection.kind) }
+        val kind = if (detection.kind == SoundKind.CRY) AlertPayload.KIND_CRY else AlertPayload.KIND_NOISE
+        lifecycleScope.launch(serial) { broadcast(AlertPayload(kind, detection.levelDbfs, now).toMessage()) }
     }
 
     // --- Capture locale (aucun parent à l'écoute) ---
@@ -204,7 +549,7 @@ class BabyMonitorService : LifecycleService() {
     }
 
     private suspend fun captureLocally() {
-        if (!hasMicPermission()) return
+        if (!hasPermission(Manifest.permission.RECORD_AUDIO)) return
         val minBuffer = AudioRecord.getMinBufferSize(LOCAL_SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val frame = ShortArray(LOCAL_SAMPLE_RATE / 10) // trames de 100 ms
         val record = try {
@@ -226,33 +571,42 @@ class BabyMonitorService : LifecycleService() {
                 analyse(if (read == frame.size) frame else frame.copyOf(read), LOCAL_SAMPLE_RATE)
             }
         } finally {
-            record.stop()
+            runCatching { record.stop() }
             record.release()
         }
     }
 
     // --- Système ---
 
-    private fun hasMicPermission() =
-        ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    private fun hasPermission(permission: String) = ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
-    private fun statusMessage(): SignalingMessage {
+    private fun status(): BabyStatus {
         val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
         val plugged = (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
-        return SignalingMessage(
-            type = SignalingMessage.STATUS,
-            payload = buildJsonObject {
-                put("battery", JsonPrimitive(level))
-                put("charging", JsonPrimitive(plugged))
-                put("listeners", JsonPrimitive(sessions.size))
-            },
+        val snapshot = BabyMonitorState.snapshot.value
+        return BabyStatus(
+            battery = level,
+            charging = plugged,
+            listeners = sessions.size,
+            lullaby = snapshot.lullaby?.name,
+            lullabyEndsAtMillis = snapshot.lullabyEndsAtMillis,
+            nightLight = snapshot.nightLight != null,
+            screenVisible = BabyMonitorState.screenVisible.value,
+            detectionPaused = detector.paused,
+            sensitivity = config?.sensitivity?.name,
+            camera = camera != null,
         )
     }
 
+    /** Adresse IPv4 du téléphone sur le Wi-Fi (pas sur le réseau mobile). */
+    @Suppress("DEPRECATION") // allNetworks : seule API qui liste le Wi-Fi quand la 4G est le réseau par défaut
     private fun localIpv4(): String? {
         val cm = getSystemService(ConnectivityManager::class.java)
-        val props = cm.getLinkProperties(cm.activeNetwork) ?: return null
+        val wifi = cm.allNetworks.firstOrNull { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }
+            ?: cm.activeNetwork
+            ?: return null
+        val props = cm.getLinkProperties(wifi) ?: return null
         return props.linkAddresses.map { it.address }.firstOrNull { it is Inet4Address && it.isSiteLocalAddress }?.hostAddress
     }
 
@@ -274,14 +628,23 @@ class BabyMonitorService : LifecycleService() {
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, getString(R.string.baby_channel_name), NotificationManager.IMPORTANCE_LOW),
         )
+        val open = packageManager.getLaunchIntentForPackage(packageName)?.let {
+            PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        }
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setSmallIcon(fr.penpenic.babyphone.core.data.R.drawable.ic_stat_babyphone)
             .setContentTitle(getString(R.string.baby_notification_title))
             .setContentText(getString(R.string.baby_notification_text))
+            .setContentIntent(open)
             .setOngoing(true)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .build()
-        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+        var type = 0
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            // La caméra ne peut être ouverte en arrière-plan que si le service l'a déclarée en démarrant.
+            if (hasPermission(Manifest.permission.CAMERA)) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+        }
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
     }
 
@@ -290,15 +653,58 @@ class BabyMonitorService : LifecycleService() {
         private const val NOTIFICATION_ID = 1
         private const val LOCAL_SAMPLE_RATE = 16_000
         private const val STATUS_INTERVAL_MS = 30_000L
+        private const val LEVEL_REFRESH_MS = 200L
+        private const val PAIRING_REQUEST_TIMEOUT_MS = 15_000L
+        private const val PAIRING_PREFIX = "pairing:"
         private const val ACTION_STOP = "fr.penpenic.babyphone.action.STOP_MONITOR"
+        private const val ACTION_PAIR = "fr.penpenic.babyphone.action.PAIR"
+        private const val ACTION_CANCEL_PAIR = "fr.penpenic.babyphone.action.CANCEL_PAIR"
+        private const val ACTION_COMMAND = "fr.penpenic.babyphone.action.BABY_COMMAND"
+        private const val EXTRA_ACTION = "action"
+        private const val EXTRA_SCAPE = "scape"
+        private const val EXTRA_MINUTES = "minutes"
+        private const val EXTRA_VOLUME = "volume"
+        private const val EXTRA_ON = "on"
+        private const val EXTRA_COLOR = "color"
+        private const val EXTRA_BRIGHTNESS = "brightness"
 
-        /** À appeler depuis l'écran au premier plan (exigence Android 14 pour un service micro). */
+        /** À appeler depuis l'écran au premier plan (exigence Android 14 pour un service micro/caméra). */
         fun start(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, BabyMonitorService::class.java))
         }
 
         fun stop(context: Context) {
             context.startService(Intent(context, BabyMonitorService::class.java).setAction(ACTION_STOP))
+        }
+
+        /** Affiche un QR code d'appairage pendant 2 minutes. */
+        fun startPairing(context: Context) {
+            context.startService(Intent(context, BabyMonitorService::class.java).setAction(ACTION_PAIR))
+        }
+
+        fun cancelPairing(context: Context) {
+            context.startService(Intent(context, BabyMonitorService::class.java).setAction(ACTION_CANCEL_PAIR))
+        }
+
+        /** Berceuse depuis l'écran du bébé ; `scape = null` l'arrête. */
+        fun lullaby(context: Context, scape: Soundscape?, minutes: Int, volume: Double) {
+            context.startService(
+                Intent(context, BabyMonitorService::class.java).setAction(ACTION_COMMAND)
+                    .putExtra(EXTRA_ACTION, CommandPayload.LULLABY)
+                    .putExtra(EXTRA_SCAPE, scape?.name)
+                    .putExtra(EXTRA_MINUTES, minutes)
+                    .putExtra(EXTRA_VOLUME, volume),
+            )
+        }
+
+        fun nightLight(context: Context, on: Boolean, color: NightLightColor, brightness: Double) {
+            context.startService(
+                Intent(context, BabyMonitorService::class.java).setAction(ACTION_COMMAND)
+                    .putExtra(EXTRA_ACTION, CommandPayload.NIGHT_LIGHT)
+                    .putExtra(EXTRA_ON, on)
+                    .putExtra(EXTRA_COLOR, color.name)
+                    .putExtra(EXTRA_BRIGHTNESS, brightness),
+            )
         }
     }
 }

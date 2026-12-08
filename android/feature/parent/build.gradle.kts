@@ -10,8 +10,10 @@ android {
 }
 
 dependencies {
+    implementation(project(":core:data"))
     implementation(project(":core:media"))
     implementation(project(":core:network"))
+    implementation(project(":feature:pairing"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.service)
     implementation(libs.androidx.lifecycle.runtime.compose)

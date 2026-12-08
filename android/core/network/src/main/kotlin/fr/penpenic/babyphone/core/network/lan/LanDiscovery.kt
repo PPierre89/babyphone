@@ -9,8 +9,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import java.util.concurrent.Executors
 
-/** Téléphone bébé trouvé sur le Wi-Fi. */
-data class BabyEndpoint(val name: String, val host: String, val port: Int)
+/** Téléphone bébé trouvé sur le Wi-Fi. [id] : identifiant d'appareil annoncé (vérifié ensuite par TLS). */
+data class BabyEndpoint(val name: String, val host: String, val port: Int, val id: String? = null)
 
 /**
  * Annonce et découverte des téléphones bébé sur le Wi-Fi (mDNS / DNS-SD, service `_babyphone._tcp`).
@@ -21,11 +21,12 @@ class LanDiscovery(context: Context) {
     private val nsd = context.getSystemService(NsdManager::class.java)
 
     /** Annonce le téléphone bébé. Appeler [Registration.unregister] à l'arrêt. */
-    fun announce(name: String, port: Int): Registration {
+    fun announce(name: String, port: Int, deviceId: String): Registration {
         val info = NsdServiceInfo().apply {
             serviceName = name
             serviceType = SERVICE_TYPE
             setPort(port)
+            setAttribute(ATTR_ID, deviceId)
         }
         val listener = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(info: NsdServiceInfo) = Unit
@@ -79,7 +80,7 @@ class LanDiscovery(context: Context) {
                 override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) = Unit
                 override fun onServiceUpdated(resolved: NsdServiceInfo) {
                     val host = resolved.hostAddresses.firstOrNull { isPrivateLanAddress(it) } ?: return
-                    onResolved(BabyEndpoint(resolved.serviceName, host.hostAddress.orEmpty(), resolved.port))
+                    onResolved(BabyEndpoint(resolved.serviceName, host.hostAddress.orEmpty(), resolved.port, resolved.deviceId()))
                     runCatching { nsd.unregisterServiceInfoCallback(this) }
                 }
                 override fun onServiceLost() = Unit
@@ -97,7 +98,7 @@ class LanDiscovery(context: Context) {
             override fun onServiceResolved(resolved: NsdServiceInfo) {
                 val host = resolved.host ?: return
                 if (!isPrivateLanAddress(host)) return
-                onResolved(BabyEndpoint(resolved.serviceName, host.hostAddress.orEmpty(), resolved.port))
+                onResolved(BabyEndpoint(resolved.serviceName, host.hostAddress.orEmpty(), resolved.port, resolved.deviceId()))
             }
         })
     }
@@ -106,7 +107,10 @@ class LanDiscovery(context: Context) {
         fun unregister()
     }
 
+    private fun NsdServiceInfo.deviceId(): String? = attributes[ATTR_ID]?.toString(Charsets.UTF_8)
+
     companion object {
         const val SERVICE_TYPE = "_babyphone._tcp."
+        private const val ATTR_ID = "id"
     }
 }
