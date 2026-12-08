@@ -18,6 +18,7 @@ rootProject.name = "babyphone"
 
 include(":app")
 include(":core:crypto")
+include(":core:data")
 include(":core:detection")
 include(":core:media")
 include(":core:network")

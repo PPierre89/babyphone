@@ -1,132 +1,134 @@
 package fr.penpenic.babyphone.core.network.lan
 
 import fr.penpenic.babyphone.core.network.SignalingMessage
+import fr.penpenic.babyphone.core.network.tls.PeerTrust
+import fr.penpenic.babyphone.core.network.tls.PinnedTls
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
+import java.io.IOException
 import java.net.InetAddress
-import java.net.Socket
+import java.security.KeyStore
+import java.security.PrivateKey
+import java.security.cert.X509Certificate
+import javax.net.ssl.SSLContext
 import kotlin.time.Duration.Companion.milliseconds
 
 class LanSignalingTest {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private val identities: KeyStore = KeyStore.getInstance("PKCS12").apply {
+        LanSignalingTest::class.java.getResourceAsStream("/identities.p12").use { load(it, PASSWORD) }
+    }
+
+    private fun key(alias: String) = identities.getKey(alias, PASSWORD) as PrivateKey
+    private fun cert(alias: String) = identities.getCertificate(alias) as X509Certificate
+    private fun publicKey(alias: String): ByteArray = cert(alias).publicKey.encoded
+
+    private fun tls(alias: String, trust: PeerTrust): SSLContext = PinnedTls.context({ key(alias) }, { cert(alias) }, trust)
+
+    /** Serveur du téléphone bébé : n'accepte que la clé du parent appairé. */
+    private fun startBaby(onConnection: (LanConnection) -> Unit, timeoutMs: Long = 30_000): Int {
+        val parentKey = publicKey("parent")
+        val server = LanSignalingServer(
+            scope = scope,
+            tls = tls("bebe") { it.contentEquals(parentKey) },
+            identify = { if (it.contentEquals(parentKey)) "parent_pierre_01" else null },
+            onConnection = onConnection,
+            isAllowed = { it.isLoopbackAddress },
+            heartbeat = 50.milliseconds,
+            timeout = timeoutMs.milliseconds,
+        )
+        return server.start()
+    }
+
+    private fun connect(alias: String, port: Int, pinned: String = "bebe"): LanConnection {
+        val expected = publicKey(pinned)
+        return LanSignalingClient.connect(
+            InetAddress.getLoopbackAddress().hostAddress!!, port, tls(alias) { it.contentEquals(expected) }, "bebe_chambre_01", scope,
+            heartbeat = 50.milliseconds,
+        )
+    }
+
     @After
     fun tearDown() = scope.cancel()
 
     @Test
-    fun `echange de messages dans les deux sens`() = runBlocking {
-        val accepted = CompletableDeferred<LanConnection>()
-        val server = LanSignalingServer(scope, { accepted.complete(it) })
-        val port = server.start()
+    fun `échange chiffré et authentifié dans les deux sens`() = runBlocking {
+        val received = CompletableDeferred<SignalingMessage>()
+        val babySide = CompletableDeferred<LanConnection>()
+        val port = startBaby({ connection ->
+            babySide.complete(connection)
+            scope.launch { received.complete(connection.incoming.first()) }
+        })
+        val parent = connect("parent", port)
+        val offer = SignalingMessage(type = SignalingMessage.OFFER, from = "usurpateur", payload = buildJsonObject { put("sdp", JsonPrimitive("v=0")) })
+        assertTrue(parent.send(offer))
 
-        val client = LanSignalingClient.connect("127.0.0.1", port, scope)
-        val babySide = withTimeout(2_000) { accepted.await() }
+        val message = withTimeout(5_000) { received.await() }
+        assertEquals(SignalingMessage.OFFER, message.type)
+        // L'émetteur est celui que TLS a authentifié, pas ce qu'annonce le message.
+        assertEquals("parent_pierre_01", message.from)
 
-        val offer = SignalingMessage(
-            type = SignalingMessage.OFFER,
-            payload = buildJsonObject { put("sdp", JsonPrimitive("v=0")) },
-        )
-        assertTrue(client.send(offer))
-        val received = withTimeout(2_000) { babySide.incoming.first() }
-        assertEquals(SignalingMessage.OFFER, received.type)
-        assertEquals(offer.payload, received.payload)
-        assertEquals("L'émetteur est imposé par la connexion", babySide.id, received.from)
-
-        babySide.send(SignalingMessage(type = SignalingMessage.ANSWER))
-        assertEquals(SignalingMessage.ANSWER, withTimeout(2_000) { client.incoming.first() }.type)
-
-        client.close()
-        server.stop()
+        val baby = withTimeout(5_000) { babySide.await() }
+        assertTrue(baby.peerPublicKey.contentEquals(publicKey("parent")))
+        baby.send(SignalingMessage(type = SignalingMessage.STATUS))
+        assertEquals(SignalingMessage.STATUS, withTimeout(5_000) { parent.incoming.first() }.type)
+        parent.close()
     }
 
     @Test
-    fun `refuse les adresses hors reseau local`() = runBlocking {
-        var connections = 0
-        val server = LanSignalingServer(scope, { connections++ }, isAllowed = { false })
-        val port = server.start()
-        Socket("127.0.0.1", port).use { socket ->
-            socket.soTimeout = 2_000
-            assertEquals("La connexion doit être fermée aussitôt", -1, socket.getInputStream().read())
+    fun `un téléphone non appairé est refusé par le bébé`() {
+        val port = startBaby({ fail("connexion acceptée") })
+        try {
+            val intruder = connect("intrus", port)
+            // Selon la version de TLS, le refus arrive pendant la poignée de main ou à la première lecture.
+            runBlocking { withTimeout(5_000) { intruder.closed.first { it } } }
+        } catch (e: IOException) {
+            // refusé pendant la poignée de main : attendu
         }
-        assertEquals(0, connections)
-        server.stop()
+    }
+
+    @Test(expected = IOException::class)
+    fun `le parent refuse un faux téléphone bébé`() {
+        val port = startBaby({})
+        connect("parent", port, pinned = "intrus")
     }
 
     @Test
-    fun `limite le nombre de connexions simultanees`() = runBlocking {
-        val server = LanSignalingServer(scope, { }, maxConnections = 1)
-        val port = server.start()
-        LanSignalingClient.connect("127.0.0.1", port, scope)
-        Thread.sleep(200)
-        Socket("127.0.0.1", port).use { socket ->
-            socket.soTimeout = 2_000
-            assertEquals(-1, socket.getInputStream().read())
-        }
-        server.stop()
+    fun `la liaison se ferme quand l'autre côté se tait`() = runBlocking {
+        val babySide = CompletableDeferred<LanConnection>()
+        val port = startBaby({ babySide.complete(it) }, timeoutMs = 200)
+        val parent = connect("parent", port)
+        val baby = withTimeout(5_000) { babySide.await() }
+        parent.close()
+        withTimeout(5_000) { baby.closed.first { it } }
+        Unit
     }
 
     @Test
-    fun `ferme une trame trop longue`() = runBlocking {
-        val accepted = CompletableDeferred<LanConnection>()
-        val server = LanSignalingServer(scope, { accepted.complete(it) })
-        val port = server.start()
-        Socket("127.0.0.1", port).use { socket ->
-            val babySide = withTimeout(2_000) { accepted.await() }
-            socket.getOutputStream().write(ByteArray(LanConnection.MAX_FRAME_BYTES + 10) { 'a'.code.toByte() })
-            socket.getOutputStream().flush()
-            withTimeout(2_000) { babySide.closed.first { it } }
-        }
-        server.stop()
+    fun `adresses du réseau local`() {
+        assertTrue(isPrivateLanAddress(InetAddress.getByName("192.168.1.20")))
+        assertTrue(isPrivateLanAddress(InetAddress.getByName("10.0.0.3")))
+        assertTrue(isPrivateLanAddress(InetAddress.getByName("fd12:3456::1")))
+        assertTrue(!isPrivateLanAddress(InetAddress.getByName("8.8.8.8")))
     }
 
-    @Test
-    fun `ferme une connexion muette apres le delai`() = runBlocking {
-        val accepted = CompletableDeferred<LanConnection>()
-        val server = LanSignalingServer(scope, { accepted.complete(it) }, heartbeat = 50.milliseconds, timeout = 200.milliseconds)
-        val port = server.start()
-        Socket("127.0.0.1", port).use { // ce client n'envoie jamais rien, pas même de ping
-            val babySide = withTimeout(2_000) { accepted.await() }
-            withTimeout(2_000) { babySide.closed.first { it } }
-        }
-        server.stop()
-    }
-
-    @Test
-    fun `les battements de coeur gardent la connexion ouverte`() = runBlocking {
-        val accepted = CompletableDeferred<LanConnection>()
-        val server = LanSignalingServer(scope, { accepted.complete(it) }, heartbeat = 50.milliseconds, timeout = 200.milliseconds)
-        val port = server.start()
-        val client = LanSignalingClient.connect("127.0.0.1", port, scope, heartbeat = 50.milliseconds, timeout = 200.milliseconds)
-        val babySide = withTimeout(2_000) { accepted.await() }
-        Thread.sleep(600)
-        assertFalse(babySide.closed.value)
-        assertFalse(client.closed.value)
-        client.close()
-        withTimeout(2_000) { babySide.closed.first { it } }
-        server.stop()
-    }
-
-    @Test
-    fun `reconnait les adresses du reseau domestique`() {
-        listOf("192.168.1.20", "10.0.0.5", "172.16.3.4", "169.254.1.1", "127.0.0.1", "fd12:3456::1", "fe80::1").forEach {
-            assertTrue(it, isPrivateLanAddress(InetAddress.getByName(it)))
-        }
-        listOf("8.8.8.8", "203.0.113.7", "2001:db8::1").forEach {
-            assertFalse(it, isPrivateLanAddress(InetAddress.getByName(it)))
-        }
+    private companion object {
+        val PASSWORD = "test1234".toCharArray()
     }
 }

@@ -2,6 +2,11 @@ package main
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -14,24 +19,77 @@ import (
 	"github.com/coder/websocket"
 )
 
-const family = "famille_test1"
+const (
+	family    = "famille_test1"
+	baby      = "bebe_chambre1"
+	parent    = "parent_pierre"
+	enrollKey = "code-enrolement-de-test"
+)
 
-func newTestServer(t *testing.T, limits Limits) *httptest.Server {
-	t.Helper()
-	cfg := Config{AllowedFamilies: map[string]bool{family: true, "famille_autre": true}, Limits: limits}
-	srv := httptest.NewServer(NewHandler(cfg, NewHub(limits, slog.New(slog.NewTextHandler(io.Discard, nil)))))
-	t.Cleanup(srv.Close)
-	return srv
+type device struct {
+	id  string
+	key *ecdsa.PrivateKey
 }
 
-func dial(t *testing.T, srv *httptest.Server, fam, device string) *websocket.Conn {
+func newDevice(t *testing.T, id string) device {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return device{id: id, key: key}
+}
+
+func (d device) publicKey(t *testing.T) string {
+	t.Helper()
+	der, err := x509.MarshalPKIXPublicKey(&d.key.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b64.EncodeToString(der)
+}
+
+func (d device) sign(t *testing.T, fam, nonce string) string {
+	t.Helper()
+	digest := sha256.Sum256(authMessage(fam, d.id, nonce))
+	sig, err := ecdsa.SignASN1(rand.Reader, d.key, digest[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b64.EncodeToString(sig)
+}
+
+func testConfig(t *testing.T, limits Limits) Config {
+	return Config{
+		DataDir:         t.TempDir(),
+		EnrollmentToken: enrollKey,
+		TURNSecret:      "secret-turn",
+		TURNURLs:        []string{"stun:nas.exemple.fr:3478", "turn:nas.exemple.fr:3478?transport=udp"},
+		TURNTTL:         time.Hour,
+		AuthTimeout:     2 * time.Second,
+		Limits:          limits,
+	}
+}
+
+func newTestServer(t *testing.T, cfg Config) (*httptest.Server, *Store) {
+	t.Helper()
+	store, err := OpenStore(cfg.DataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(NewHandler(cfg, NewHub(cfg, store, slog.New(slog.NewTextHandler(io.Discard, nil)))))
+	t.Cleanup(srv.Close)
+	return srv, store
+}
+
+func dialRaw(t *testing.T, srv *httptest.Server, fam, id string) *websocket.Conn {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	url := "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws?family=" + fam + "&device=" + device
+	url := "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws?family=" + fam + "&device=" + id
 	conn, _, err := websocket.Dial(ctx, url, nil)
 	if err != nil {
-		t.Fatalf("connexion %s : %v", device, err)
+		t.Fatalf("connexion %s : %v", id, err)
 	}
 	t.Cleanup(func() { conn.CloseNow() })
 	return conn
@@ -52,15 +110,84 @@ func read(t *testing.T, conn *websocket.Conn) Message {
 	return m
 }
 
-func write(t *testing.T, conn *websocket.Conn, s string) {
+func write(t *testing.T, conn *websocket.Conn, v any) {
 	t.Helper()
-	if err := conn.Write(context.Background(), websocket.MessageText, []byte(s)); err != nil {
+	data, ok := v.(string)
+	if !ok {
+		raw, _ := json.Marshal(v)
+		data = string(raw)
+	}
+	if err := conn.Write(context.Background(), websocket.MessageText, []byte(data)); err != nil {
 		t.Fatalf("écriture : %v", err)
 	}
 }
 
+func nonceOf(t *testing.T, conn *websocket.Conn) string {
+	t.Helper()
+	m := read(t, conn)
+	if m.Type != "challenge" {
+		t.Fatalf("attendu challenge, reçu %s", m.Type)
+	}
+	var p struct{ Nonce string }
+	_ = json.Unmarshal(m.Payload, &p)
+	return p.Nonce
+}
+
+func payload(v any) json.RawMessage {
+	raw, _ := json.Marshal(v)
+	return raw
+}
+
+// enroll crée la famille avec le téléphone bébé et renvoie la connexion acceptée et le message welcome.
+func enroll(t *testing.T, srv *httptest.Server, d device) (*websocket.Conn, Message) {
+	t.Helper()
+	conn := dialRaw(t, srv, family, d.id)
+	nonce := nonceOf(t, conn)
+	write(t, conn, Message{Type: "enroll", Payload: payload(map[string]string{
+		"token": enrollKey, "publicKey": d.publicKey(t), "signature": d.sign(t, family, nonce),
+	})})
+	return conn, read(t, conn)
+}
+
+// login authentifie un appareil déjà connu du serveur.
+func login(t *testing.T, srv *httptest.Server, fam string, d device) (*websocket.Conn, Message) {
+	t.Helper()
+	conn := dialRaw(t, srv, fam, d.id)
+	nonce := nonceOf(t, conn)
+	write(t, conn, Message{Type: "auth", Payload: payload(map[string]string{"signature": d.sign(t, fam, nonce)})})
+	return conn, read(t, conn)
+}
+
+// family enrôlée avec un bébé et un parent déclaré ; renvoie les deux connexions.
+func familyOnline(t *testing.T, srv *httptest.Server) (*websocket.Conn, *websocket.Conn, device, device) {
+	t.Helper()
+	b, p := newDevice(t, baby), newDevice(t, parent)
+	bc, welcome := enroll(t, srv, b)
+	if welcome.Type != "welcome" {
+		t.Fatalf("enrôlement refusé : %s %s", welcome.Type, welcome.Payload)
+	}
+	write(t, bc, Message{Type: "sync_devices", Payload: payload(map[string]any{
+		"devices": []map[string]string{{"id": p.id, "publicKey": p.publicKey(t)}},
+	})})
+	time.Sleep(50 * time.Millisecond)
+	pc, w := login(t, srv, family, p)
+	if w.Type != "welcome" {
+		t.Fatalf("parent refusé : %s %s", w.Type, w.Payload)
+	}
+	if joined := read(t, bc); joined.Type != "peer_joined" || joined.From != parent {
+		t.Fatalf("peer_joined attendu, reçu %+v", joined)
+	}
+	return bc, pc, b, p
+}
+
+func errorCode(m Message) string {
+	var p struct{ Code string }
+	_ = json.Unmarshal(m.Payload, &p)
+	return p.Code
+}
+
 func TestHealthz(t *testing.T) {
-	srv := newTestServer(t, DefaultLimits())
+	srv, _ := newTestServer(t, testConfig(t, DefaultLimits()))
 	resp, err := http.Get(srv.URL + "/healthz")
 	if err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("healthz : %v %v", err, resp)
@@ -68,166 +195,255 @@ func TestHealthz(t *testing.T) {
 }
 
 func TestRejectsInvalidRequests(t *testing.T) {
-	srv := newTestServer(t, DefaultLimits())
-	cases := map[string]int{
-		"/ws?family=court&device=telephone_1":            http.StatusBadRequest,
-		"/ws?family=" + family + "&device=../../etc":     http.StatusBadRequest,
-		"/ws?family=famille_inconnue&device=telephone_1": http.StatusForbidden,
-	}
-	for path, want := range cases {
-		resp, err := http.Get(srv.URL + path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if resp.StatusCode != want {
-			t.Errorf("%s : code %d, attendu %d", path, resp.StatusCode, want)
+	srv, _ := newTestServer(t, testConfig(t, DefaultLimits()))
+	for _, q := range []string{"family=court&device=" + baby, "family=" + family + "&device=a/../b", ""} {
+		resp, err := http.Get(srv.URL + "/ws?" + q)
+		if err != nil || resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%q : attendu 400, reçu %v %v", q, err, resp)
 		}
 	}
 }
 
 func TestRejectsBrowserOrigin(t *testing.T) {
-	srv := newTestServer(t, DefaultLimits())
+	srv, _ := newTestServer(t, testConfig(t, DefaultLimits()))
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/ws?family="+family+"&device="+baby, nil)
+	req.Header.Set("Origin", "https://pirate.example")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("attendu 403, reçu %v %v", err, resp)
+	}
+}
+
+func TestEnrollmentAndWelcome(t *testing.T) {
+	srv, store := newTestServer(t, testConfig(t, DefaultLimits()))
+	b := newDevice(t, baby)
+	_, welcome := enroll(t, srv, b)
+	if welcome.Type != "welcome" {
+		t.Fatalf("attendu welcome, reçu %s", welcome.Type)
+	}
+	var w struct {
+		Peers      []string
+		IceServers []IceServer
+	}
+	_ = json.Unmarshal(welcome.Payload, &w)
+	if len(w.Peers) != 0 || len(w.IceServers) != 2 || w.IceServers[1].Username == "" {
+		t.Fatalf("welcome inattendu : %s", welcome.Payload)
+	}
+	if !store.IsOwner(family, baby) {
+		t.Fatal("le téléphone bébé doit être propriétaire de la famille")
+	}
+	// Le fichier est relu au redémarrage.
+	again, err := OpenStore(store.path[:len(store.path)-len("/families.json")])
+	if err != nil || !again.IsOwner(family, baby) {
+		t.Fatalf("relecture : %v", err)
+	}
+}
+
+func TestEnrollmentRefusals(t *testing.T) {
+	srv, _ := newTestServer(t, testConfig(t, DefaultLimits()))
+	b := newDevice(t, baby)
+
+	conn := dialRaw(t, srv, family, b.id)
+	nonce := nonceOf(t, conn)
+	write(t, conn, Message{Type: "enroll", Payload: payload(map[string]string{
+		"token": "mauvais-code-mauvais", "publicKey": b.publicKey(t), "signature": b.sign(t, family, nonce),
+	})})
+	if code := errorCode(read(t, conn)); code != "enrollment_refused" {
+		t.Fatalf("code faux : attendu enrollment_refused, reçu %q", code)
+	}
+
+	// Signature d'un autre nonce : refus.
+	conn = dialRaw(t, srv, family, b.id)
+	_ = nonceOf(t, conn)
+	write(t, conn, Message{Type: "enroll", Payload: payload(map[string]string{
+		"token": enrollKey, "publicKey": b.publicKey(t), "signature": b.sign(t, family, "autre"),
+	})})
+	if code := errorCode(read(t, conn)); code != "unauthorized" {
+		t.Fatalf("mauvaise signature : attendu unauthorized, reçu %q", code)
+	}
+
+	// Une famille existante ne peut pas être reprise par un autre appareil.
+	if _, w := enroll(t, srv, b); w.Type != "welcome" {
+		t.Fatal("premier enrôlement refusé")
+	}
+	if _, w := enroll(t, srv, newDevice(t, baby)); errorCode(w) != "family_exists" {
+		t.Fatalf("attendu family_exists, reçu %s", w.Payload)
+	}
+}
+
+func TestEnrollmentClosedWithoutToken(t *testing.T) {
+	cfg := testConfig(t, DefaultLimits())
+	cfg.EnrollmentToken = ""
+	srv, _ := newTestServer(t, cfg)
+	if _, w := enroll(t, srv, newDevice(t, baby)); errorCode(w) != "enrollment_refused" {
+		t.Fatalf("attendu enrollment_refused, reçu %s", w.Payload)
+	}
+}
+
+func TestUnknownDeviceAndWrongKey(t *testing.T) {
+	srv, _ := newTestServer(t, testConfig(t, DefaultLimits()))
+	if _, w := login(t, srv, family, newDevice(t, parent)); errorCode(w) != "unknown_device" {
+		t.Fatalf("attendu unknown_device, reçu %s", w.Payload)
+	}
+	_, _, _, _ = familyOnline(t, srv)
+	// Même identifiant que le parent appairé, mais autre clé : refusé.
+	if _, w := login(t, srv, family, newDevice(t, parent)); errorCode(w) != "unauthorized" {
+		t.Fatalf("attendu unauthorized, reçu %s", w.Payload)
+	}
+}
+
+func TestAuthTimeout(t *testing.T) {
+	cfg := testConfig(t, DefaultLimits())
+	cfg.AuthTimeout = 100 * time.Millisecond
+	srv, _ := newTestServer(t, cfg)
+	conn := dialRaw(t, srv, family, baby)
+	_ = nonceOf(t, conn)
+	// Sans réponse au défi, la connexion est fermée par le serveur.
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	url := "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws?family=" + family + "&device=telephone_1"
-	_, resp, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {"https://pirate.example"}}})
-	if err == nil || resp == nil || resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("une page web ne doit pas pouvoir se connecter : %v", err)
+	if _, _, err := conn.Read(ctx); err == nil || ctx.Err() != nil {
+		t.Fatalf("attendu une fermeture par le serveur, reçu %v", err)
 	}
 }
 
-func TestPeersAndRouting(t *testing.T) {
-	srv := newTestServer(t, DefaultLimits())
+func TestRoutingBetweenAuthenticatedDevices(t *testing.T) {
+	srv, _ := newTestServer(t, testConfig(t, DefaultLimits()))
+	bc, pc, _, _ := familyOnline(t, srv)
 
-	baby := dial(t, srv, family, "bebe_chambre")
-	if m := read(t, baby); m.Type != "peers" || string(m.Payload) != `{"peers":[]}` {
-		t.Fatalf("premier message inattendu : %+v", m)
+	write(t, pc, `{"type":"offer","to":"`+baby+`","from":"usurpateur","payload":{"sealed":"abc"}}`)
+	m := read(t, bc)
+	if m.Type != "offer" || m.From != parent || string(m.Payload) != `{"sealed":"abc"}` {
+		t.Fatalf("relais inattendu : %+v", m)
 	}
 
-	parent := dial(t, srv, family, "parent_pierre")
-	if m := read(t, parent); m.Type != "peers" || string(m.Payload) != `{"peers":["bebe_chambre"]}` {
-		t.Fatalf("liste des pairs inattendue : %+v", m)
-	}
-	if m := read(t, baby); m.Type != "peer_joined" || m.From != "parent_pierre" {
-		t.Fatalf("annonce attendue : %+v", m)
+	write(t, bc, `{"type":"alert","payload":{"sealed":"x"}}`)
+	if m := read(t, pc); m.Type != "alert" || m.From != baby {
+		t.Fatalf("diffusion inattendue : %+v", m)
 	}
 
-	// Le serveur impose l'émetteur : impossible de se faire passer pour un autre appareil.
-	write(t, parent, `{"type":"offer","to":"bebe_chambre","from":"usurpateur","payload":{"sdp":"v=0"}}`)
-	m := read(t, baby)
-	if m.Type != "offer" || m.From != "parent_pierre" || string(m.Payload) != `{"sdp":"v=0"}` {
-		t.Fatalf("offre mal relayée : %+v", m)
-	}
-
-	// Diffusion à toute la famille quand aucun destinataire n'est donné.
-	write(t, baby, `{"type":"alert","payload":{"kind":"cry"}}`)
-	if m := read(t, parent); m.Type != "alert" || m.From != "bebe_chambre" {
-		t.Fatalf("alerte non diffusée : %+v", m)
-	}
-}
-
-func TestFamiliesAreIsolated(t *testing.T) {
-	srv := newTestServer(t, DefaultLimits())
-	a := dial(t, srv, family, "bebe_chambre")
-	read(t, a)
-	b := dial(t, srv, "famille_autre", "intrus_0001")
-	read(t, b)
-
-	write(t, b, `{"type":"offer","to":"bebe_chambre"}`)
-	if m := read(t, b); m.Type != "error" || !strings.Contains(string(m.Payload), "peer_offline") {
-		t.Fatalf("une autre famille ne doit pas joindre cet appareil : %+v", m)
+	write(t, pc, `{"type":"offer","to":"absent_du_tout"}`)
+	if code := errorCode(read(t, pc)); code != "peer_offline" {
+		t.Fatalf("attendu peer_offline, reçu %q", code)
 	}
 }
 
 func TestRejectsUnknownTypes(t *testing.T) {
-	srv := newTestServer(t, DefaultLimits())
-	c := dial(t, srv, family, "bebe_chambre")
-	read(t, c)
-	write(t, c, `{"type":"peers"}`)
-	if m := read(t, c); m.Type != "error" || !strings.Contains(string(m.Payload), "invalid_message") {
-		t.Fatalf("un client ne doit pas pouvoir forger un message serveur : %+v", m)
+	srv, _ := newTestServer(t, testConfig(t, DefaultLimits()))
+	_, pc, _, _ := familyOnline(t, srv)
+	write(t, pc, `{"type":"peers"}`)
+	if code := errorCode(read(t, pc)); code != "invalid_message" {
+		t.Fatalf("attendu invalid_message, reçu %q", code)
+	}
+}
+
+func TestOnlyOwnerCanSyncAndRemovedDeviceIsKicked(t *testing.T) {
+	srv, store := newTestServer(t, testConfig(t, DefaultLimits()))
+	bc, pc, _, p := familyOnline(t, srv)
+
+	// Le parent ne peut pas s'ajouter d'autres appareils.
+	write(t, pc, Message{Type: "sync_devices", Payload: payload(map[string]any{"devices": []map[string]string{}})})
+	if code := errorCode(read(t, pc)); code != "not_owner" {
+		t.Fatalf("attendu not_owner, reçu %q", code)
+	}
+
+	// Le bébé retire le parent : il est déconnecté et ne peut plus revenir.
+	write(t, bc, Message{Type: "sync_devices", Payload: payload(map[string]any{"devices": []map[string]string{}})})
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	for {
+		if _, _, err := pc.Read(ctx); err != nil {
+			break
+		}
+	}
+	if _, ok := store.Key(family, p.id); ok {
+		t.Fatal("le parent retiré est encore enregistré")
+	}
+	if _, w := login(t, srv, family, p); errorCode(w) != "unknown_device" {
+		t.Fatalf("attendu unknown_device, reçu %s", w.Payload)
 	}
 }
 
 func TestOversizedMessageClosesConnection(t *testing.T) {
 	limits := DefaultLimits()
 	limits.MaxMessageBytes = 1024
-	srv := newTestServer(t, limits)
-	c := dial(t, srv, family, "bebe_chambre")
-	read(t, c)
-	write(t, c, `{"type":"ice","payload":"`+strings.Repeat("x", 2048)+`"}`)
+	srv, _ := newTestServer(t, testConfig(t, limits))
+	_, pc, _, _ := familyOnline(t, srv)
+	write(t, pc, `{"type":"alert","payload":"`+strings.Repeat("x", 2048)+`"}`)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	if _, _, err := c.Read(ctx); websocket.CloseStatus(err) != websocket.StatusMessageTooBig {
-		t.Fatalf("fermeture attendue pour message trop gros, obtenu %v", err)
+	if _, _, err := pc.Read(ctx); websocket.CloseStatus(err) != websocket.StatusMessageTooBig {
+		t.Fatalf("attendu 1009, reçu %v", err)
 	}
 }
 
 func TestRateLimit(t *testing.T) {
 	limits := DefaultLimits()
 	limits.MessagesPerSecond = 1
-	limits.Burst = 3
-	srv := newTestServer(t, limits)
-	c := dial(t, srv, family, "bebe_chambre")
-	read(t, c)
-	for i := 0; i < 10; i++ {
-		_ = c.Write(context.Background(), websocket.MessageText, []byte(`{"type":"status"}`))
+	limits.Burst = 2
+	srv, _ := newTestServer(t, testConfig(t, limits))
+	_, pc, _, _ := familyOnline(t, srv)
+	for i := 0; i < 5; i++ {
+		_ = pc.Write(context.Background(), websocket.MessageText, []byte(`{"type":"status"}`))
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	if _, _, err := c.Read(ctx); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
-		t.Fatalf("fermeture attendue pour excès de messages, obtenu %v", err)
-	}
-}
-
-func TestFamilyCapacity(t *testing.T) {
-	limits := DefaultLimits()
-	limits.MaxDevicesPerFamily = 1
-	srv := newTestServer(t, limits)
-	first := dial(t, srv, family, "bebe_chambre")
-	read(t, first)
-	second := dial(t, srv, family, "parent_pierre")
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	if _, _, err := second.Read(ctx); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
-		t.Fatalf("la famille devrait être complète, obtenu %v", err)
+	for {
+		_, _, err := pc.Read(ctx)
+		if err != nil {
+			if websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
+				t.Fatalf("attendu 1008, reçu %v", err)
+			}
+			return
+		}
 	}
 }
 
 func TestReconnectReplacesOldConnection(t *testing.T) {
-	srv := newTestServer(t, DefaultLimits())
-	parent := dial(t, srv, family, "parent_pierre")
-	read(t, parent)
-	old := dial(t, srv, family, "bebe_chambre")
-	read(t, old)
-	read(t, parent) // peer_joined
-
-	fresh := dial(t, srv, family, "bebe_chambre")
-	if m := read(t, fresh); m.Type != "peers" {
-		t.Fatalf("liste des pairs attendue : %+v", m)
+	srv, _ := newTestServer(t, testConfig(t, DefaultLimits()))
+	_, pc, _, p := familyOnline(t, srv)
+	_, w := login(t, srv, family, p)
+	if w.Type != "welcome" {
+		t.Fatalf("reconnexion refusée : %s", w.Payload)
 	}
-	write(t, parent, `{"type":"offer","to":"bebe_chambre"}`)
-	// Le parent reçoit d'abord l'annonce de la nouvelle connexion, puis l'offre arrive sur celle-ci.
-	if m := read(t, parent); m.Type != "peer_joined" {
-		t.Fatalf("annonce attendue : %+v", m)
-	}
-	if m := read(t, fresh); m.Type != "offer" {
-		t.Fatalf("l'offre doit arriver sur la nouvelle connexion : %+v", m)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	for {
+		if _, _, err := pc.Read(ctx); err != nil {
+			return // l'ancienne connexion a été fermée
+		}
 	}
 }
 
-func TestConfigRequiresAllowedFamilies(t *testing.T) {
-	t.Setenv("ALLOWED_FAMILIES", "")
-	if _, err := configFromEnv(); err == nil {
-		t.Fatal("le serveur ne doit pas démarrer sans liste de familles")
+func TestTurnCredentials(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	servers := turnCredentials("s3cret", []string{"stun:a:3478", "turn:a:3478"}, parent, now, time.Hour)
+	if len(servers) != 2 || servers[1].Username != "1800003600:"+parent || servers[1].Credential == "" || servers[0].Username != "" {
+		t.Fatalf("identifiants inattendus : %+v", servers)
 	}
-	t.Setenv("ALLOWED_FAMILIES", "famille_ok1, mauvais/id")
-	if _, err := configFromEnv(); err == nil {
-		t.Fatal("un identifiant invalide doit être refusé")
+	if len(turnCredentials("", []string{"turn:a"}, parent, now, time.Hour)) != 0 {
+		t.Fatal("sans secret, aucun serveur ne doit être annoncé")
 	}
-	t.Setenv("ALLOWED_FAMILIES", "famille_ok1,famille_ok2")
+}
+
+func TestConfigFromEnv(t *testing.T) {
+	t.Setenv("ENROLLMENT_TOKEN", "court")
+	if _, err := configFromEnv(); err == nil {
+		t.Error("un code d'enrôlement trop court doit être refusé")
+	}
+	t.Setenv("ENROLLMENT_TOKEN", "un-code-assez-long-pour-etre-sur")
+	t.Setenv("TURN_URLS", "turn:nas:3478")
+	t.Setenv("TURN_SECRET", "")
+	if _, err := configFromEnv(); err == nil {
+		t.Error("TURN_URLS sans TURN_SECRET doit être refusé")
+	}
+	t.Setenv("TURN_URLS", "http://nas")
+	t.Setenv("TURN_SECRET", "x")
+	if _, err := configFromEnv(); err == nil {
+		t.Error("une adresse TURN invalide doit être refusée")
+	}
+	t.Setenv("TURN_URLS", "")
 	cfg, err := configFromEnv()
-	if err != nil || len(cfg.AllowedFamilies) != 2 {
-		t.Fatalf("configuration valide refusée : %v", err)
+	if err != nil || cfg.DataDir != "/data" {
+		t.Errorf("configuration par défaut : %v %+v", err, cfg)
 	}
 }

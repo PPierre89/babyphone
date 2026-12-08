@@ -1,0 +1,157 @@
+package fr.penpenic.babyphone.core.detection
+
+import kotlin.math.sqrt
+
+/** Ce que le téléphone bébé a entendu. */
+enum class SoundKind {
+    /** Son tonal à la hauteur d'une voix de nourrisson (250 à 750 Hz), soutenu : pleurs probables. */
+    CRY,
+
+    /** Bruit soutenu d'une autre nature (choc, voix d'adulte, porte…). */
+    NOISE,
+}
+
+data class Detection(val kind: SoundKind, val levelDbfs: Double, val cryRatio: Double)
+
+/**
+ * Détection en deux étages, sans réseau ni modèle à télécharger :
+ *
+ * 1. **Niveau** : fenêtres de 40 ms ; on ne va plus loin que si au moins [loudFraction] des
+ *    fenêtres des [historyMs] dernières millisecondes dépassent [thresholdDbfs]. Les inspirations
+ *    entre deux cris ne remettent donc pas le compteur à zéro.
+ * 2. **Hauteur** : sur les fenêtres bruyantes, autocorrélation normalisée pour trouver la fréquence
+ *    fondamentale. Les pleurs d'un nourrisson sont fortement voisés entre 250 et 750 Hz (un adulte
+ *    parle plutôt entre 85 et 255 Hz, un choc ou un souffle n'a pas de hauteur nette).
+ *
+ * Le calcul de hauteur n'a lieu que sur les fenêtres bruyantes : quasiment rien la nuit au calme.
+ * Pas de dépendance Android : testable sur la JVM. Appels depuis un seul fil, ou synchronisés.
+ */
+class SoundDetector(
+    @Volatile var thresholdDbfs: Double = -36.0,
+    private val historyMs: Int = 3_000,
+    private val loudFraction: Double = 0.5,
+    private val cryFraction: Double = 0.4,
+    private val cooldownMs: Long = 30_000,
+) {
+    private val windows = ArrayDeque<Pair<Boolean, Boolean>>() // (bruyante, voisée dans la bande des pleurs)
+    private var buffer = DoubleArray(0)
+    private var filled = 0
+    private var rate = 0
+    private var msSinceTrigger = Long.MAX_VALUE / 2
+
+    /** Mis en pause (berceuse en cours, par exemple) : rien n'est analysé. */
+    @Volatile
+    var paused: Boolean = false
+
+    /**
+     * Analyse une trame PCM 16 bits mono, de n'importe quelle durée et fréquence d'échantillonnage
+     * (capture locale à 16 kHz, capture WebRTC à 48 kHz pendant une écoute).
+     */
+    @Synchronized
+    fun process(frame: ShortArray, sampleRateHz: Int): Detection? {
+        if (paused || frame.isEmpty()) return null
+        val factor = maxOf(1, Math.round(sampleRateHz / TARGET_RATE.toDouble()).toInt())
+        val effectiveRate = sampleRateHz / factor
+        if (effectiveRate != rate) reset(effectiveRate)
+
+        var result: Detection? = null
+        var i = 0
+        while (i + factor <= frame.size) {
+            var sum = 0.0
+            for (k in 0 until factor) sum += frame[i + k]
+            buffer[filled++] = sum / factor / 32_768.0
+            i += factor
+            if (filled == buffer.size) {
+                result = onWindow() ?: result
+                filled = 0
+            }
+        }
+        return result
+    }
+
+    @Synchronized
+    fun reset() {
+        windows.clear()
+        filled = 0
+        msSinceTrigger = Long.MAX_VALUE / 2
+    }
+
+    private fun reset(effectiveRate: Int) {
+        rate = effectiveRate
+        buffer = DoubleArray(effectiveRate * WINDOW_MS / 1000)
+        filled = 0
+        windows.clear()
+    }
+
+    private fun onWindow(): Detection? {
+        msSinceTrigger += WINDOW_MS
+        val level = dbfs(buffer)
+        val loud = level >= thresholdDbfs
+        val cry = loud && isCryPitch(buffer, rate)
+        windows.addLast(loud to cry)
+        val maxWindows = historyMs / WINDOW_MS
+        while (windows.size > maxWindows) windows.removeFirst()
+        if (windows.size < maxWindows || msSinceTrigger < cooldownMs) return null
+
+        val loudCount = windows.count { it.first }
+        if (loudCount < loudFraction * maxWindows) return null
+        val cryRatio = windows.count { it.second }.toDouble() / loudCount
+        msSinceTrigger = 0
+        windows.clear()
+        return Detection(if (cryRatio >= cryFraction) SoundKind.CRY else SoundKind.NOISE, level, cryRatio)
+    }
+
+    companion object {
+        private const val TARGET_RATE = 16_000
+        private const val WINDOW_MS = 40
+        private const val MIN_F0 = 250.0
+        private const val MAX_F0 = 750.0
+        private const val MIN_CLARITY = 0.6
+
+        fun dbfs(window: DoubleArray): Double {
+            var sum = 0.0
+            for (v in window) sum += v * v
+            val rms = sqrt(sum / window.size)
+            return if (rms <= 0.0) -120.0 else maxOf(-120.0, 20 * kotlin.math.log10(rms))
+        }
+
+        /**
+         * Fréquence fondamentale par autocorrélation normalisée. Pour éviter les erreurs d'octave,
+         * on retient le plus petit décalage dont la corrélation atteint 90 % du maximum.
+         * @return la fréquence en Hz, ou `null` si le son n'est pas assez périodique.
+         */
+        fun fundamentalHz(window: DoubleArray, sampleRate: Int, minHz: Double = 60.0, maxHz: Double = 1_000.0): Double? {
+            val minLag = maxOf(2, (sampleRate / maxHz).toInt())
+            val maxLag = minOf(window.size / 2, (sampleRate / minHz).toInt())
+            if (maxLag <= minLag) return null
+            val scores = DoubleArray(maxLag + 1)
+            var best = 0.0
+            for (lag in minLag..maxLag) {
+                var xy = 0.0
+                var xx = 0.0
+                var yy = 0.0
+                for (n in 0 until window.size - lag) {
+                    val a = window[n]
+                    val b = window[n + lag]
+                    xy += a * b
+                    xx += a * a
+                    yy += b * b
+                }
+                val r = if (xx <= 0 || yy <= 0) 0.0 else xy / sqrt(xx * yy)
+                scores[lag] = r
+                if (r > best) best = r
+            }
+            if (best < MIN_CLARITY) return null
+            for (lag in minLag..maxLag) {
+                val isPeak = (lag == minLag || scores[lag] >= scores[lag - 1]) && (lag == maxLag || scores[lag] >= scores[lag + 1])
+                if (isPeak && scores[lag] >= 0.9 * best) return sampleRate.toDouble() / lag
+            }
+            return null
+        }
+
+        private fun isCryPitch(window: DoubleArray, sampleRate: Int): Boolean {
+            val f0 = fundamentalHz(window, sampleRate) ?: return false
+            return f0 in MIN_F0..MAX_F0
+        }
+    }
+}

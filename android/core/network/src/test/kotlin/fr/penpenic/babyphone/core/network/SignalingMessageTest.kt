@@ -6,6 +6,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
+import fr.penpenic.babyphone.core.crypto.DeviceKeyStore
+import fr.penpenic.babyphone.core.network.remote.RemoteSignaling
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 
 class SignalingMessageTest {
 
@@ -36,6 +40,18 @@ class SignalingMessageTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun `refuse une adresse non chiffrée`() {
-        SignalingClient("ws://nas.local")
+        RemoteSignaling(
+            "ws://nas.local", "famille_test_01", "appareil_test_01",
+            NoKey,
+            CoroutineScope(Dispatchers.Unconfined),
+        )
     }
+}
+
+/** Identité factice (classe nommée : les noms de test accentués ne doivent pas finir dans un nom de fichier .class). */
+private object NoKey : DeviceKeyStore {
+    override fun publicKey() = ByteArray(0)
+    override fun sign(data: ByteArray) = ByteArray(0)
+    override fun tlsPrivateKey() = throw UnsupportedOperationException()
+    override fun tlsCertificate() = throw UnsupportedOperationException()
 }

@@ -9,8 +9,10 @@ android {
 }
 
 dependencies {
+    api(project(":core:crypto"))
     api(libs.kotlinx.serialization.json)
-    implementation(libs.kotlinx.coroutines.android)
+    api(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
 }

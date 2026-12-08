@@ -4,8 +4,11 @@
 // WebRTC (offres, réponses, candidats ICE) et leurs alertes. Il ne voit jamais
 // l'audio ni la vidéo, et ne stocke rien sur disque.
 //
-// Phase 0 : l'accès est limité à une liste de familles autorisées (ALLOWED_FAMILIES).
-// Phase 2 : chaque appareil s'authentifiera en signant un défi avec sa clé Keystore.
+// Chaque appareil s'authentifie en signant un défi avec sa clé Keystore (ECDSA P-256).
+// Le téléphone bébé enrôle sa famille une fois, avec le code d'enrôlement du NAS, puis
+// déclare lui-même les téléphones parents qu'il a appairés par QR code.
+// Le contenu des messages est scellé de bout en bout par les téléphones : le serveur
+// ne voit que les types de messages et les identifiants d'appareils.
 package main
 
 import (
@@ -28,28 +31,48 @@ import (
 var version = "dev"
 
 type Config struct {
-	ListenAddr      string
-	AllowedFamilies map[string]bool
+	ListenAddr string
+	DataDir    string
+	// EnrollmentToken permet à un téléphone bébé de créer sa famille. Vide : enrôlement fermé.
+	EnrollmentToken string
+	TURNSecret      string
+	TURNURLs        []string
+	TURNTTL         time.Duration
+	AuthTimeout     time.Duration
 	Limits          Limits
 }
 
 func configFromEnv() (Config, error) {
-	cfg := Config{ListenAddr: ":8080", AllowedFamilies: map[string]bool{}, Limits: DefaultLimits()}
+	cfg := Config{
+		ListenAddr:      ":8080",
+		DataDir:         "/data",
+		EnrollmentToken: os.Getenv("ENROLLMENT_TOKEN"),
+		TURNSecret:      os.Getenv("TURN_SECRET"),
+		TURNTTL:         24 * time.Hour,
+		AuthTimeout:     10 * time.Second,
+		Limits:          DefaultLimits(),
+	}
 	if v := os.Getenv("LISTEN_ADDR"); v != "" {
 		cfg.ListenAddr = v
 	}
-	for _, f := range strings.Split(os.Getenv("ALLOWED_FAMILIES"), ",") {
-		f = strings.TrimSpace(f)
-		if f == "" {
+	if v := os.Getenv("DATA_DIR"); v != "" {
+		cfg.DataDir = v
+	}
+	if cfg.EnrollmentToken != "" && len(cfg.EnrollmentToken) < 16 {
+		return cfg, errors.New("ENROLLMENT_TOKEN doit faire au moins 16 caractères (openssl rand -base64 24)")
+	}
+	for _, u := range strings.Split(os.Getenv("TURN_URLS"), ",") {
+		u = strings.TrimSpace(u)
+		if u == "" {
 			continue
 		}
-		if !validID(f) {
-			return cfg, fmt.Errorf("identifiant de famille invalide dans ALLOWED_FAMILIES : %q", f)
+		if !strings.HasPrefix(u, "stun:") && !strings.HasPrefix(u, "turn:") && !strings.HasPrefix(u, "turns:") {
+			return cfg, fmt.Errorf("adresse invalide dans TURN_URLS : %q", u)
 		}
-		cfg.AllowedFamilies[f] = true
+		cfg.TURNURLs = append(cfg.TURNURLs, u)
 	}
-	if len(cfg.AllowedFamilies) == 0 {
-		return cfg, errors.New("ALLOWED_FAMILIES est obligatoire tant que l'authentification des appareils (phase 2) n'existe pas")
+	if len(cfg.TURNURLs) > 0 && cfg.TURNSecret == "" {
+		return cfg, errors.New("TURN_SECRET est obligatoire quand TURN_URLS est renseigné")
 	}
 	return cfg, nil
 }
@@ -66,10 +89,6 @@ func NewHandler(cfg Config, hub *Hub) http.Handler {
 		device := r.URL.Query().Get("device")
 		if !validID(family) || !validID(device) {
 			http.Error(w, "identifiants invalides", http.StatusBadRequest)
-			return
-		}
-		if !cfg.AllowedFamilies[family] {
-			http.Error(w, "famille non autorisée", http.StatusForbidden)
 			return
 		}
 		// Les clients sont des applications Android, pas des navigateurs : pas d'en-tête Origin
@@ -132,9 +151,15 @@ func main() {
 		os.Exit(1)
 	}
 
+	store, err := OpenStore(cfg.DataDir)
+	if err != nil {
+		log.Error("lecture des familles impossible", "error", err)
+		os.Exit(1)
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           NewHandler(cfg, NewHub(cfg.Limits, log)),
+		Handler:           NewHandler(cfg, NewHub(cfg, store, log)),
 		ReadHeaderTimeout: 5 * time.Second,
 		MaxHeaderBytes:    8 << 10,
 	}
@@ -148,7 +173,8 @@ func main() {
 		_ = srv.Shutdown(shutdown)
 	}()
 
-	log.Info("serveur de signalisation démarré", "version", version, "addr", cfg.ListenAddr, "families", len(cfg.AllowedFamilies))
+	log.Info("serveur de signalisation démarré", "version", version, "addr", cfg.ListenAddr,
+		"enrolement", cfg.EnrollmentToken != "", "turn", len(cfg.TURNURLs) > 0)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Error("arrêt sur erreur", "error", err)
 		os.Exit(1)

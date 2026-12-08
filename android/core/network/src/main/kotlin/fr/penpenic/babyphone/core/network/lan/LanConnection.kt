@@ -1,10 +1,13 @@
 package fr.penpenic.babyphone.core.network.lan
 
+import fr.penpenic.babyphone.core.network.PeerLink
 import fr.penpenic.babyphone.core.network.SignalingMessage
+import fr.penpenic.babyphone.core.network.Transport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,20 +27,27 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Connexion de signalisation directe entre deux téléphones du même Wi-Fi.
+ * Liaison directe entre deux téléphones du même Wi-Fi, dans un tunnel TLS mutuel (voir [LanSignalingServer]).
  *
  * Trames : un message JSON [SignalingMessage] par ligne (UTF-8, `\n`), 64 Kio maximum.
  * Battement de cœur : chaque côté envoie `ping` toutes les [heartbeat] ; sans rien recevoir
- * pendant [timeout], la connexion est fermée (le parent est alors alerté et se reconnecte).
+ * pendant [timeout], la liaison est fermée (le parent est alors alerté et se reconnecte).
+ *
+ * @param id identifiant du pair, déduit de sa clé publique vérifiée par TLS.
+ * @param peerPublicKey clé publique présentée par le pair pendant la poignée de main.
  */
 class LanConnection internal constructor(
     private val socket: Socket,
     val id: String,
+    val peerPublicKey: ByteArray,
     scope: CoroutineScope,
     private val heartbeat: Duration = 10.seconds,
     private val timeout: Duration = 30.seconds,
-) {
+) : PeerLink {
     val remoteAddress: String = socket.inetAddress.hostAddress.orEmpty()
+
+    override val peerId: String get() = id
+    override val transport = Transport.LOCAL
 
     private val inbox = Channel<SignalingMessage>(capacity = 64)
     private val output: OutputStream = socket.getOutputStream()
@@ -48,11 +58,8 @@ class LanConnection internal constructor(
     @Volatile
     private var lastReceivedAt = System.nanoTime()
 
-    /** Messages reçus (hors `ping`). Un seul collecteur. Se termine à la fermeture. */
-    val incoming: Flow<SignalingMessage> = inbox.receiveAsFlow()
-
-    /** Passe à `true` une fois la connexion fermée, quelle qu'en soit la raison. */
-    val closed: StateFlow<Boolean> = _closed.asStateFlow()
+    override val incoming: Flow<SignalingMessage> = inbox.receiveAsFlow()
+    override val closed: StateFlow<Boolean> = _closed.asStateFlow()
 
     init {
         socket.tcpNoDelay = true
@@ -61,9 +68,9 @@ class LanConnection internal constructor(
         jobs += scope.launch(Dispatchers.IO) { heartbeatLoop() }
     }
 
-    fun send(message: SignalingMessage): Boolean {
+    override fun send(message: SignalingMessage): Boolean {
         if (_closed.value) return false
-        val bytes = (message.encode() + "\n").toByteArray(Charsets.UTF_8)
+        val bytes = (message.copy(from = null, to = null).encode() + "\n").toByteArray(Charsets.UTF_8)
         if (bytes.size > MAX_FRAME_BYTES) return false
         return try {
             synchronized(output) {
@@ -77,7 +84,7 @@ class LanConnection internal constructor(
         }
     }
 
-    fun close() {
+    override fun close() {
         if (!closing.compareAndSet(false, true)) return
         _closed.value = true
         runCatching { socket.close() }
@@ -93,8 +100,8 @@ class LanConnection internal constructor(
                 if (line.isBlank()) continue
                 val message = runCatching { SignalingMessage.decode(line) }.getOrNull() ?: continue
                 if (message.type == SignalingMessage.PING) continue
-                // Messages venus du réseau : l'émetteur est toujours cette connexion.
-                inbox.trySend(message.copy(from = id))
+                // L'émetteur est celui que TLS a authentifié, jamais ce que dit le message.
+                inbox.trySend(message.copy(from = id, to = null))
             }
         } catch (e: IOException) {
             // Socket fermée ou trame trop longue : on ferme proprement ci-dessous.
@@ -104,7 +111,7 @@ class LanConnection internal constructor(
     }
 
     private suspend fun heartbeatLoop() {
-        while (kotlinx.coroutines.currentCoroutineContext().isActive && !_closed.value) {
+        while (currentCoroutineContext().isActive && !_closed.value) {
             delay(heartbeat)
             val silentFor = (System.nanoTime() - lastReceivedAt) / 1_000_000
             if (silentFor >= timeout.inWholeMilliseconds) {

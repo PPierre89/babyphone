@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pairing_camera_needed">La caméra sert uniquement à lire le QR code affiché par le téléphone bébé. Aucune image n\'est enregistrée.</string>
+    <string name="pairing_camera_allow">Autoriser la caméra</string>
+</resources>
