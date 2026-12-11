@@ -32,8 +32,11 @@ data class SignalingMessage(
         /** Fin de la session audio/vidéo ; la liaison (veille, alertes) reste ouverte. */
         const val HANGUP = "hangup"
 
-        /** Commande du parent vers le bébé : veilleuse, berceuse… (voir [Commands]). */
+        /** Commande du parent vers le bébé : veilleuse, berceuse, parler… (voir [CommandPayload]). */
         const val COMMAND = "command"
+
+        /** Niveau sonore de la chambre, deux fois par seconde (voir [LevelPayload]). */
+        const val LEVEL = "level"
 
         // Signalisation locale uniquement (Wi-Fi, sans NAS)
         const val PING = "ping"

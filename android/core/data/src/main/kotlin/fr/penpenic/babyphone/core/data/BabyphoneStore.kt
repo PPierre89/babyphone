@@ -58,7 +58,9 @@ class BabyphoneStore private constructor(private val context: Context) {
         current().familyId ?: update { it.copy(familyId = it.familyId ?: Secrets.randomId()) }.familyId!!
 
     private fun decode(text: String?): LocalConfig =
-        text?.let { runCatching { json.decodeFromString(LocalConfig.serializer(), it) }.getOrNull() } ?: initial
+        text?.let { runCatching { json.decodeFromString(LocalConfig.serializer(), it) }.getOrNull() }
+            ?.let { if (it.configVersion < LocalConfig.CURRENT_VERSION) it.migrated() else it }
+            ?: initial
 
     private val initial: LocalConfig by lazy { defaultConfig(Build.MODEL ?: "Android") }
 
@@ -79,6 +81,6 @@ class BabyphoneStore private constructor(private val context: Context) {
          * enregistré : il est figé dès la première écriture.
          */
         internal fun defaultConfig(model: String): LocalConfig =
-            LocalConfig(deviceId = Secrets.randomId(), deviceName = model.take(40))
+            LocalConfig(configVersion = LocalConfig.CURRENT_VERSION, deviceId = Secrets.randomId(), deviceName = model.take(40))
     }
 }

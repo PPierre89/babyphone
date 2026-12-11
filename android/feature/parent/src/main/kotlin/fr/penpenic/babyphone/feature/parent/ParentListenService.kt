@@ -33,6 +33,8 @@ import fr.penpenic.babyphone.core.media.WebRtcEngine
 import fr.penpenic.babyphone.core.media.payloadObject
 import fr.penpenic.babyphone.core.network.AlertPayload
 import fr.penpenic.babyphone.core.network.BabyStatus
+import fr.penpenic.babyphone.core.network.CommandPayload
+import fr.penpenic.babyphone.core.network.LevelPayload
 import fr.penpenic.babyphone.core.network.PeerLink
 import fr.penpenic.babyphone.core.network.SignalingMessage
 import fr.penpenic.babyphone.core.network.Transport
@@ -141,6 +143,8 @@ class ParentListenService : LifecycleService() {
 
     private suspend fun listenForever(baby: PairedDevice) {
         val audio = engine ?: WebRtcEngine(this, EngineRole.PARENT).also {
+            // Micro coupé hors de l'appui sur « Parler » : rien de cette pièce ne part vers la chambre.
+            it.setMicrophoneMuted(true)
             engine = it
             ParentListenState.eglBase = it.eglBase
         }
@@ -303,8 +307,13 @@ class ParentListenService : LifecycleService() {
                         startMedia()
                     }
                     is ParentRequest.Talk -> {
-                        val talking = request.on && hasMicPermission()
+                        val talking = request.on && hasMicPermission() && session != null
+                        val wasTalking = ParentListenState.snapshot.value.talking
+                        // Le téléphone bébé n'ouvre son haut-parleur que sur ce signal, et le referme à la fin.
+                        if (talking) link.send(CommandPayload(action = CommandPayload.TALK, on = true).toMessage())
+                        audio.setMicrophoneMuted(!talking)
                         session?.setTalking(talking, if (talking) microphoneTrack(audio) else null)
+                        if (!talking && wasTalking) link.send(CommandPayload(action = CommandPayload.TALK, on = false).toMessage())
                         ParentListenState.update { it.copy(talking = talking) }
                     }
                     is ParentRequest.Command -> link.send(request.payload.toMessage())
@@ -322,7 +331,13 @@ class ParentListenService : LifecycleService() {
                     SignalingMessage.ICE -> session?.addRemoteCandidate(message.payloadObject())
                     SignalingMessage.STATUS -> message.decodePayload(BabyStatus.serializer())?.let(::onStatus)
                     SignalingMessage.ALERT -> message.decodePayload(AlertPayload.serializer())?.let { onAlert(it) }
+                    SignalingMessage.LEVEL -> message.decodePayload(LevelPayload.serializer())?.let { ParentListenState.onLevel(it) }
                 }
+            }
+        }
+        val levels = launch {
+            ParentListenState.levelsWanted.collect { wanted ->
+                link.send(CommandPayload(action = CommandPayload.LEVELS, on = wanted).toMessage())
             }
         }
         startMedia()
@@ -331,6 +346,9 @@ class ParentListenService : LifecycleService() {
         } finally {
             requests.cancel()
             incoming.cancel()
+            levels.cancel()
+            audio.setMicrophoneMuted(true)
+            ParentListenState.clearLevel()
             sessionJobs.forEach { it.cancel() }
             session?.close()
             link.close()

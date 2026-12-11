@@ -21,7 +21,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -36,6 +35,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -45,7 +46,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import fr.penpenic.babyphone.core.data.BackgroundAccess
 import fr.penpenic.babyphone.core.detection.SoundKind
+import fr.penpenic.babyphone.core.ui.LevelMeter
+import fr.penpenic.babyphone.core.ui.SoundLevel
 import fr.penpenic.babyphone.feature.pairing.QrCodeImage
 import kotlinx.coroutines.delay
 import java.text.DateFormat
@@ -57,12 +61,35 @@ import kotlin.math.roundToInt
 fun BabyScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val state by BabyMonitorState.snapshot.collectAsStateWithLifecycle()
+    val level by BabyMonitorState.level.collectAsStateWithLifecycle()
     var micDenied by remember { mutableStateOf(false) }
+    var unrestricted by remember { mutableStateOf(true) }
 
     LifecycleResumeEffect(Unit) {
         BabyMonitorState.setScreenVisible(true)
+        unrestricted = BackgroundAccess.isUnrestricted(context)
         onPauseOrDispose { BabyMonitorState.setScreenVisible(false) }
     }
+
+    // Écran de veille : après un moment sans toucher l'écran, tout passe au noir, luminosité minimale.
+    var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var dimmed by remember { mutableStateOf(false) }
+    val dialogOpen = state.pairing != null || state.pairedParentName != null || state.pairingError != null
+    LaunchedEffect(state.running, lastTouch, dialogOpen) {
+        dimmed = false
+        if (!state.running || dialogOpen) return@LaunchedEffect
+        delay(DIM_AFTER_MS)
+        dimmed = true
+    }
+    val nightLight = state.nightLight
+    WindowEffects(
+        keepScreenOn = state.running || nightLight != null,
+        brightness = when {
+            nightLight != null -> nightLight.brightness
+            dimmed -> DIMMED_BRIGHTNESS
+            else -> null
+        },
+    )
 
     val permissions = buildList {
         add(Manifest.permission.RECORD_AUDIO)
@@ -71,17 +98,30 @@ fun BabyScreen(modifier: Modifier = Modifier) {
     }.toTypedArray()
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         micDenied = result[Manifest.permission.RECORD_AUDIO] != true
-        if (!micDenied) BabyMonitorService.start(context)
+        if (!micDenied) {
+            BabyMonitorService.start(context)
+            if (!BackgroundAccess.isUnrestricted(context)) BackgroundAccess.request(context)
+        }
     }
 
-    Box(modifier.fillMaxSize()) {
+    Box(
+        modifier.fillMaxSize().pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    awaitPointerEvent(PointerEventPass.Initial)
+                    lastTouch = System.currentTimeMillis()
+                }
+            }
+        },
+    ) {
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(stringResource(R.string.baby_title), style = MaterialTheme.typography.headlineMedium)
             if (state.running) {
-                MonitorCard(state)
+                MonitorCard(state, level)
+                if (!unrestricted) BackgroundCard()
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(onClick = { BabyMonitorService.startPairing(context) }) { Text(stringResource(R.string.baby_pair_button)) }
                     OutlinedButton(onClick = { BabyMonitorService.stop(context) }) { Text(stringResource(R.string.baby_stop)) }
@@ -98,20 +138,81 @@ fun BabyScreen(modifier: Modifier = Modifier) {
             BabySettings(state)
         }
 
-        state.nightLight?.let { NightLightOverlay(it) }
+        when {
+            nightLight != null -> NightLightOverlay(nightLight)
+            dimmed -> DimmedOverlay(state, level) { dimmed = false }
+        }
     }
 
-    if (state.pairing != null || state.pairedParentName != null || state.pairingError != null) PairingDialog(state)
+    if (dialogOpen) PairingDialog(state)
+}
+
+/** Écran allumé et luminosité imposée tant que la surveillance tourne (écran au premier plan). */
+@Composable
+private fun WindowEffects(keepScreenOn: Boolean, brightness: Float?) {
+    val view = LocalView.current
+    val window = LocalActivity.current?.window
+    DisposableEffect(keepScreenOn, brightness) {
+        view.keepScreenOn = keepScreenOn
+        window?.let { w -> w.attributes = w.attributes.also { it.screenBrightness = brightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE } }
+        onDispose {
+            view.keepScreenOn = false
+            window?.let { w -> w.attributes = w.attributes.also { it.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE } }
+        }
+    }
+}
+
+/** Écran noir, luminosité minimale : la surveillance continue, un appui réaffiche les commandes. */
+@Composable
+private fun DimmedOverlay(state: BabySnapshot, level: SoundLevel, wake: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(Color.Black).clickable(onClick = wake), contentAlignment = Alignment.BottomCenter) {
+        Column(Modifier.fillMaxWidth().padding(32.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            val dim = Color.White.copy(alpha = 0.35f)
+            LevelMeter(
+                level = level,
+                description = stringResource(R.string.baby_level_description),
+                showHistory = false,
+                calm = dim,
+                alert = Color(0xFFFF9A3C).copy(alpha = 0.6f),
+                track = Color.White.copy(alpha = 0.08f),
+                marker = dim,
+            )
+            Text(
+                if (state.parentTalking) stringResource(R.string.baby_parent_talking) else stringResource(R.string.baby_dimmed),
+                color = dim,
+                style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
 }
 
 @Composable
-private fun MonitorCard(state: BabySnapshot) {
+private fun BackgroundCard() {
+    val context = LocalContext.current
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.baby_background_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.baby_background_text), style = MaterialTheme.typography.bodySmall)
+            Button(onClick = { BackgroundAccess.request(context) }) { Text(stringResource(R.string.baby_background_button)) }
+        }
+    }
+}
+
+private const val DIM_AFTER_MS = 30_000L
+private const val DIMMED_BRIGHTNESS = 0.01f
+
+@Composable
+private fun MonitorCard(state: BabySnapshot, level: SoundLevel) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.baby_monitoring), style = MaterialTheme.typography.titleMedium)
-            // -60 dBFS (calme) à 0 dBFS (très fort) ramené sur 0..1
-            LinearProgressIndicator(progress = { ((state.levelDbfs + 60) / 60).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-            Text(stringResource(R.string.baby_level, state.levelDbfs.roundToInt()), style = MaterialTheme.typography.bodySmall)
+            LevelMeter(level, stringResource(R.string.baby_level_description))
+            Text(
+                stringResource(R.string.baby_level, level.db.roundToInt(), (level.thresholdDbfs ?: 0.0).roundToInt()),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (state.parentTalking) Text(stringResource(R.string.baby_parent_talking), color = MaterialTheme.colorScheme.primary)
             Text(
                 state.lastDetectionAtMillis?.let { at ->
                     val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(at))
@@ -126,6 +227,7 @@ private fun MonitorCard(state: BabySnapshot) {
             if (state.remoteListeners > 0) Text(stringResource(R.string.baby_remote_listeners, state.remoteListeners), style = MaterialTheme.typography.bodySmall)
             if (state.cameraOn) Text(stringResource(R.string.baby_camera_on), color = MaterialTheme.colorScheme.primary)
             if (state.lullaby != null) Text(stringResource(R.string.baby_detection_paused), style = MaterialTheme.typography.bodySmall)
+            if (state.running) Text(stringResource(R.string.baby_screen_on_hint), style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -164,21 +266,9 @@ private fun PairingDialog(state: BabySnapshot) {
     )
 }
 
-/** Veilleuse plein écran ; un appui l'éteint. L'écran reste allumé tant qu'elle est affichée. */
+/** Veilleuse plein écran ; un appui l'éteint. Écran allumé et luminosité : voir [WindowEffects]. */
 @Composable
 private fun NightLightOverlay(light: NightLight) {
-    val view = LocalView.current
-    val activity = LocalActivity.current
-    DisposableEffect(light) {
-        view.keepScreenOn = true
-        val window = activity?.window
-        val previous = window?.attributes?.screenBrightness
-        window?.let { w -> w.attributes = w.attributes.also { it.screenBrightness = light.brightness } }
-        onDispose {
-            view.keepScreenOn = false
-            window?.let { w -> w.attributes = w.attributes.also { it.screenBrightness = previous ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE } }
-        }
-    }
     Box(
         Modifier.fillMaxSize().background(Color(light.color.argb)).clickable { BabyMonitorState.dismissNightLight() },
         contentAlignment = Alignment.BottomCenter,

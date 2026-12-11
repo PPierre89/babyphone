@@ -127,6 +127,18 @@ class WebRtcEngine(
         }
     }
 
+    /**
+     * Coupe le son capté (envoie du silence). Côté parent, le micro reste coupé hors de l'appui sur
+     * « Parler » : rien de la pièce des parents ne peut repartir vers la chambre.
+     */
+    fun setMicrophoneMuted(muted: Boolean) = audioModule.setMicrophoneMute(muted)
+
+    /**
+     * Coupe tout le son joué par ce téléphone via WebRTC. Côté bébé, le haut-parleur reste coupé
+     * hors des moments où un parent parle : le téléphone bébé ne peut jamais rejouer la chambre (écho).
+     */
+    fun setSpeakerMuted(muted: Boolean) = audioModule.setSpeakerMute(muted)
+
     internal fun createPeerConnection(observer: PeerConnection.Observer, iceServers: List<IceServerConfig>): PeerConnection {
         val servers = iceServers.map { server ->
             PeerConnection.IceServer.builder(server.urls)

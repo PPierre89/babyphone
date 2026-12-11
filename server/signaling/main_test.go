@@ -338,6 +338,12 @@ func TestRoutingBetweenAuthenticatedDevices(t *testing.T) {
 		t.Fatalf("diffusion inattendue : %+v", m)
 	}
 
+	// Niveau sonore pour l'indicateur de bruit : adressé au parent qui l'affiche.
+	write(t, bc, `{"type":"level","to":"`+parent+`","payload":{"sealed":"y"}}`)
+	if m := read(t, pc); m.Type != "level" || m.From != baby {
+		t.Fatalf("niveau non relayé : %+v", m)
+	}
+
 	write(t, pc, `{"type":"offer","to":"absent_du_tout"}`)
 	if code := errorCode(read(t, pc)); code != "peer_offline" {
 		t.Fatalf("attendu peer_offline, reçu %q", code)

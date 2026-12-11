@@ -4,11 +4,11 @@ import kotlinx.serialization.Serializable
 
 enum class DeviceRole { BABY, PARENT }
 
-/** Sensibilité de la détection, en seuil de niveau sonore (dBFS). */
-enum class Sensitivity(val thresholdDbfs: Double) {
-    LOW(-28.0),
-    MEDIUM(-36.0),
-    HIGH(-44.0),
+/** Sensibilité de la détection : écart (dB) au-dessus du bruit de fond de la chambre. */
+enum class Sensitivity(val marginDb: Double) {
+    LOW(18.0),
+    MEDIUM(12.0),
+    HIGH(7.0),
 }
 
 /** Ce qui déclenche une notification sur le téléphone parent. */
@@ -40,6 +40,11 @@ data class PairedDevice(
 /** Réglages et appairages de ce téléphone, enregistrés localement (jamais sauvegardés dans le cloud). */
 @Serializable
 data class LocalConfig(
+    /**
+     * Version du format, pour corriger les réglages par défaut des versions précédentes.
+     * Absente des configurations enregistrées avant la v2, d'où la valeur 1 par défaut.
+     */
+    val configVersion: Int = 1,
     val deviceId: String,
     val deviceName: String,
     /** Côté bébé : famille créée au premier appairage. */
@@ -50,7 +55,7 @@ data class LocalConfig(
     val enrollmentToken: String? = null,
     val remoteEnrolled: Boolean = false,
     val sensitivity: Sensitivity = Sensitivity.MEDIUM,
-    val alertFilter: AlertFilter = AlertFilter.CRY_ONLY,
+    val alertFilter: AlertFilter = AlertFilter.ANY_NOISE,
     val listenMode: ListenMode = ListenMode.CONTINUOUS,
     val useFrontCamera: Boolean = false,
     val paired: List<PairedDevice> = emptyList(),
@@ -59,4 +64,16 @@ data class LocalConfig(
     fun deviceByKey(publicKey: String): PairedDevice? = paired.firstOrNull { it.publicKey == publicKey }
     val babies: List<PairedDevice> get() = paired.filter { it.role == DeviceRole.BABY }
     val parents: List<PairedDevice> get() = paired.filter { it.role == DeviceRole.PARENT }
+
+    /** Met à niveau une configuration enregistrée par une version précédente. */
+    fun migrated(): LocalConfig {
+        var cfg = this
+        // v2 : on prévient pour tout bruit par défaut (« pleurs seulement » laissait passer des alertes utiles).
+        if (cfg.configVersion < 2 && cfg.alertFilter == AlertFilter.CRY_ONLY) cfg = cfg.copy(alertFilter = AlertFilter.ANY_NOISE)
+        return if (cfg.configVersion == CURRENT_VERSION) cfg else cfg.copy(configVersion = CURRENT_VERSION)
+    }
+
+    companion object {
+        const val CURRENT_VERSION = 2
+    }
 }

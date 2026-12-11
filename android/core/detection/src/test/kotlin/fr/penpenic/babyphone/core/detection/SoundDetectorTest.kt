@@ -8,6 +8,7 @@ import org.junit.Test
 import kotlin.math.PI
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 class SoundDetectorTest {
@@ -28,10 +29,16 @@ class SoundDetectorTest {
         }
     }
 
-    private fun whiteNoise(seconds: Double, amplitude: Double = 0.3): ShortArray {
-        val random = Random(42)
+    private fun whiteNoise(seconds: Double, amplitude: Double = 0.3, seed: Int = 42): ShortArray {
+        val random = Random(seed)
         return ShortArray((seconds * rate).toInt()) { ((random.nextDouble() * 2 - 1) * amplitude * 32_767).toInt().toShort() }
     }
+
+    /** Somme de deux signaux de même longueur (pleurs sur un bruit de fond). */
+    private fun mix(a: ShortArray, b: ShortArray) = ShortArray(a.size) { i -> (a[i] + b[i]).coerceIn(-32_768, 32_767).toShort() }
+
+    /** Amplitude d'un bruit blanc uniforme pour un niveau RMS donné en dBFS. */
+    private fun noiseAmplitude(dbfs: Double) = 10.0.pow(dbfs / 20) * sqrt(3.0)
 
     private fun feed(detector: SoundDetector, signal: ShortArray, sampleRate: Int = rate, chunk: Int = sampleRate / 10): List<Detection> {
         val out = mutableListOf<Detection>()
@@ -87,10 +94,31 @@ class SoundDetectorTest {
     }
 
     @Test
-    fun `la sensibilité règle le seuil`() {
-        val quiet = cry(4.0, amplitude = 0.3 * 10.0.pow(-20 / 20.0)) // 20 dB plus bas
-        assertTrue(feed(SoundDetector(thresholdDbfs = -28.0), quiet).isEmpty())
-        assertNotNull(feed(SoundDetector(thresholdDbfs = -44.0), quiet).firstOrNull())
+    fun `la sensibilité règle l'écart au bruit de fond`() {
+        // 10 s de bruit de fond à -50 dBFS, puis des pleurs faibles environ 9 dB au-dessus.
+        val background = whiteNoise(10.0, noiseAmplitude(-50.0))
+        val faint = mix(cry(4.0, amplitude = 0.012), whiteNoise(4.0, noiseAmplitude(-50.0), seed = 7))
+        val signal = background + faint
+        assertTrue(feed(SoundDetector(marginDb = 18.0), signal).isEmpty())
+        assertNotNull(feed(SoundDetector(marginDb = 7.0), signal).firstOrNull())
+    }
+
+    @Test
+    fun `des pleurs sur le bruit d'un ventilateur sont reconnus`() {
+        val fan = whiteNoise(20.0, noiseAmplitude(-38.0))
+        val crying = mix(cry(5.0, amplitude = 0.3), whiteNoise(5.0, noiseAmplitude(-38.0), seed = 3))
+        val detector = SoundDetector()
+        val detections = feed(detector, fan + crying)
+        assertEquals(SoundKind.CRY, detections.single().kind)
+        assertEquals(-38.0, detector.noiseFloorDbfs, 3.0)
+    }
+
+    @Test
+    fun `micro peu sensible, pleurs à -45 dBFS dans une pièce calme`() {
+        // Avec l'ancien seuil fixe (-36 dBFS), ce téléphone n'aurait jamais alerté.
+        val quietRoom = whiteNoise(10.0, noiseAmplitude(-72.0))
+        val crying = cry(4.0, amplitude = 0.3 * 10.0.pow(-27 / 20.0))
+        assertEquals(SoundKind.CRY, feed(SoundDetector(), quietRoom + crying).single().kind)
     }
 
     @Test

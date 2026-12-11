@@ -36,6 +36,7 @@ import fr.penpenic.babyphone.core.data.LocalConfig
 import fr.penpenic.babyphone.core.data.PairedDevice
 import fr.penpenic.babyphone.core.data.Sensitivity
 import fr.penpenic.babyphone.core.detection.LoudnessDetector
+import fr.penpenic.babyphone.core.ui.SoundLevel
 import fr.penpenic.babyphone.core.detection.SoundDetector
 import fr.penpenic.babyphone.core.detection.SoundKind
 import fr.penpenic.babyphone.core.media.EngineRole
@@ -47,6 +48,7 @@ import fr.penpenic.babyphone.core.media.payloadObject
 import fr.penpenic.babyphone.core.network.AlertPayload
 import fr.penpenic.babyphone.core.network.BabyStatus
 import fr.penpenic.babyphone.core.network.CommandPayload
+import fr.penpenic.babyphone.core.network.LevelPayload
 import fr.penpenic.babyphone.core.network.PeerLink
 import fr.penpenic.babyphone.core.network.SignalingMessage
 import fr.penpenic.babyphone.core.network.Transport
@@ -131,8 +133,20 @@ class BabyMonitorService : LifecycleService() {
     private var wifiLock: WifiManager.WifiLock? = null
     private var started = false
 
+    /** Parents qui parlent (clé de liaison → échéance de sécurité). */
+    private val talkers = mutableMapOf<String, Long>()
+
+    /** Parents dont l'écran affiche l'indicateur de bruit : eux seuls reçoivent le niveau. */
+    private val levelSubscribers = mutableSetOf<String>()
+
+    @Volatile
+    private var hasLevelSubscribers = false
+
     @Volatile
     private var lastLevelAt = 0L
+
+    @Volatile
+    private var levelPeak = SoundLevel.SILENCE
 
     private class Session(val link: PeerLink, val media: MediaPeerSession, val video: Boolean)
 
@@ -194,8 +208,9 @@ class BabyMonitorService : LifecycleService() {
     private suspend fun startMonitoring() {
         val cfg = store.current().let { if (it.familyId == null) store.update { c -> c.copy(familyId = Secrets.randomId()) } else it }
         config = cfg
-        detector.thresholdDbfs = cfg.sensitivity.thresholdDbfs
-        engine = WebRtcEngine(this, EngineRole.BABY) { pcm, rate -> analyse(pcm, rate) }
+        detector.marginDb = cfg.sensitivity.marginDb
+        // Haut-parleur coupé : ce téléphone ne joue le son reçu que pendant qu'un parent parle (pas d'écho).
+        engine = WebRtcEngine(this, EngineRole.BABY) { pcm, rate -> analyse(pcm, rate) }.also { it.setSpeakerMuted(true) }
         startLocalCapture()
 
         val tls = PinnedTls.context(identity) { key -> knownParent(key) != null || pairingOpen() }
@@ -229,7 +244,7 @@ class BabyMonitorService : LifecycleService() {
     private fun onConfig(cfg: LocalConfig) {
         val previous = config
         config = cfg
-        detector.thresholdDbfs = cfg.sensitivity.thresholdDbfs
+        detector.marginDb = cfg.sensitivity.marginDb
         if (cfg.deviceName != announcedName) announce(cfg)
         // Un parent retiré perd immédiatement l'accès.
         val parents = cfg.parents.map { it.id }.toSet()
@@ -273,7 +288,12 @@ class BabyMonitorService : LifecycleService() {
                 link.incoming.collect { message -> onMessage(key, link, message) }
             } finally {
                 withContext(NonCancellable) {
-                    if (links[key] === link) links.remove(key)
+                    if (links[key] === link) {
+                        links.remove(key)
+                        levelSubscribers.remove(key)
+                        hasLevelSubscribers = levelSubscribers.isNotEmpty()
+                        if (talkers.remove(key) != null) updateTalk()
+                    }
                     // Une reconnexion rapide du même parent a pu déjà ouvrir une nouvelle session : ne pas la fermer.
                     if (sessions[key]?.link === link) endSession(key)
                     updateListeners()
@@ -287,7 +307,7 @@ class BabyMonitorService : LifecycleService() {
             SignalingMessage.OFFER -> startSession(key, link, message)
             SignalingMessage.ICE -> sessions[key]?.media?.addRemoteCandidate(message.payloadObject())
             SignalingMessage.HANGUP -> endSession(key)
-            SignalingMessage.COMMAND -> message.decodePayload(CommandPayload.serializer())?.let { applyCommand(it) }
+            SignalingMessage.COMMAND -> message.decodePayload(CommandPayload.serializer())?.let { applyCommand(it, from = key) }
             SignalingMessage.PAIR_REQUEST -> if (link is LanConnection) completePairing(link, message)
         }
     }
@@ -317,6 +337,7 @@ class BabyMonitorService : LifecycleService() {
     private fun endSession(key: String) {
         val session = sessions.remove(key) ?: return
         session.media.close()
+        if (talkers.remove(key) != null) updateTalk()
         if (sessions.values.none { it.video }) closeCamera()
         updateListeners()
         if (sessions.isEmpty() && started) startLocalCapture()
@@ -333,7 +354,10 @@ class BabyMonitorService : LifecycleService() {
     }
 
     private fun microphoneTrack(): AudioTrack =
-        microphone ?: requireNotNull(engine).createMicrophoneTrack("baby-mic").also { microphone = it }
+        microphone ?: requireNotNull(engine).createMicrophoneTrack("baby-mic").also {
+            microphone = it
+            it.setEnabled(talkers.isEmpty())
+        }
 
     private fun ensureCamera(): WebRtcEngine.Camera? {
         camera?.let { return it }
@@ -497,7 +521,8 @@ class BabyMonitorService : LifecycleService() {
 
     // --- Commandes (parents ou écran du bébé) ---
 
-    private fun applyCommand(command: CommandPayload) {
+    /** @param from liaison du parent qui envoie la commande, ou null si elle vient de l'écran du bébé. */
+    private fun applyCommand(command: CommandPayload, from: String? = null) {
         when (command.action) {
             CommandPayload.LULLABY -> {
                 val scape = Soundscape.fromName(command.scape)
@@ -507,9 +532,15 @@ class BabyMonitorService : LifecycleService() {
                 } else {
                     val minutes = (command.minutes ?: 30).coerceIn(1, 240)
                     lullaby?.play(scape, minutes, (command.volume ?: 0.6).coerceIn(0.05, 1.0))
-                    detector.paused = true
                     BabyMonitorState.update { it.copy(lullaby = scape, lullabyEndsAtMillis = System.currentTimeMillis() + minutes * 60_000L) }
+                    updateDetectionPause()
                 }
+            }
+            CommandPayload.TALK -> if (from != null) setTalking(from, command.on == true)
+            CommandPayload.LEVELS -> if (from != null) {
+                if (command.on == true) levelSubscribers += from else levelSubscribers -= from
+                hasLevelSubscribers = levelSubscribers.isNotEmpty()
+                return
             }
             CommandPayload.NIGHT_LIGHT -> BabyMonitorState.update {
                 it.copy(
@@ -528,20 +559,64 @@ class BabyMonitorService : LifecycleService() {
     }
 
     private fun onLullabyStopped() {
-        detector.paused = false
-        detector.reset()
         BabyMonitorState.update { it.copy(lullaby = null, lullabyEndsAtMillis = null) }
+        updateDetectionPause()
         broadcastStatus()
+    }
+
+    // --- Parler au bébé (talkback) ---
+
+    private fun setTalking(key: String, on: Boolean) {
+        if (on) {
+            val deadline = System.currentTimeMillis() + TALK_MAX_MS
+            talkers[key] = deadline
+            // Filet de sécurité si le « fin de parole » se perd : le haut-parleur se recoupe tout seul.
+            lifecycleScope.launch(serial) {
+                delay(TALK_MAX_MS)
+                if (talkers[key] == deadline) {
+                    talkers.remove(key)
+                    updateTalk()
+                }
+            }
+        } else {
+            talkers.remove(key)
+        }
+        updateTalk()
+    }
+
+    /**
+     * Pendant qu'un parent parle : haut-parleur ouvert, micro du bébé coupé (sa voix ne repart pas vers
+     * les parents) et détection suspendue (elle ne déclenche pas sur sa voix). Le reste du temps, l'inverse.
+     */
+    private fun updateTalk() {
+        val talking = talkers.isNotEmpty()
+        engine?.setSpeakerMuted(!talking)
+        microphone?.setEnabled(!talking)
+        BabyMonitorState.update { it.copy(parentTalking = talking) }
+        updateDetectionPause()
+    }
+
+    private fun updateDetectionPause() {
+        val pause = talkers.isNotEmpty() || BabyMonitorState.snapshot.value.lullaby != null
+        if (detector.paused && !pause) detector.reset()
+        detector.paused = pause
     }
 
     // --- Détection ---
 
     private fun analyse(pcm: ShortArray, sampleRate: Int) {
         val now = System.currentTimeMillis()
-        if (now - lastLevelAt >= LEVEL_REFRESH_MS) {
+        levelPeak = maxOf(levelPeak, LoudnessDetector.levelDbfs(pcm))
+        if (now - lastLevelAt >= SoundLevel.INTERVAL_MS) {
             lastLevelAt = now
-            val level = LoudnessDetector.levelDbfs(pcm)
-            BabyMonitorState.update { it.copy(levelDbfs = level) }
+            val peak = levelPeak
+            levelPeak = SoundLevel.SILENCE
+            val threshold = detector.thresholdDbfs
+            BabyMonitorState.onLevel(peak, threshold, now)
+            if (hasLevelSubscribers) {
+                val message = LevelPayload(Math.round(peak * 10) / 10.0, Math.round(threshold * 10) / 10.0).toMessage()
+                lifecycleScope.launch(serial) { levelSubscribers.forEach { links[it]?.send(message) } }
+            }
         }
         val detection = detector.process(pcm, sampleRate) ?: return
         BabyMonitorState.update { it.copy(lastDetectionAtMillis = now, lastDetectionKind = detection.kind) }
@@ -696,7 +771,7 @@ class BabyMonitorService : LifecycleService() {
         private const val NOTIFICATION_ID = 1
         private const val LOCAL_SAMPLE_RATE = 16_000
         private const val STATUS_INTERVAL_MS = 30_000L
-        private const val LEVEL_REFRESH_MS = 200L
+        private const val TALK_MAX_MS = 5 * 60_000L
         private const val PAIRING_REQUEST_TIMEOUT_MS = 15_000L
         private const val PAIRING_PREFIX = "pairing:"
         private const val ACTION_STOP = "fr.penpenic.babyphone.action.STOP_MONITOR"

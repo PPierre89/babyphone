@@ -35,6 +35,7 @@ var relayedTypes = map[string]bool{
 	"status":  true,
 	"hangup":  true,
 	"command": true,
+	"level":   true, // niveau sonore de la chambre, pour l'indicateur des parents
 }
 
 var idPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)

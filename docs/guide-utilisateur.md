@@ -32,23 +32,28 @@ Seuls les téléphones appairés peuvent écouter. Pour retirer un téléphone (
 
 - **Écouter** : vous entendez la chambre en permanence, même écran éteint.
 - **Veille** : le son n'arrive pas en continu ; vous êtes prévenu dès que bébé pleure, avec un bouton **Écouter** dans la notification. Beaucoup plus économe en batterie et en données mobiles.
-- **Me prévenir pour** : *Pleurs* (par défaut), *Tout bruit*, ou *Rien*.
+- **Me prévenir pour** : *Tout bruit* (par défaut), *Pleurs* seulement, ou *Rien*.
+- **Bruit dans la chambre** : une jauge en direct, avec un trait qui marque le seuil d'alerte, et l'historique de la dernière minute. Elle fonctionne aussi en veille, sans écouter le son.
 - Si le téléphone bébé ne répond plus pendant 30 secondes, une notification prioritaire vous prévient.
 
 Pendant l'écoute :
 
 - **Vidéo** : allume la caméra du téléphone bébé, le temps que vous regardez.
-- **Maintenir pour parler** : votre voix sort sur le téléphone bébé tant que vous appuyez.
+- **Maintenir pour parler** : votre voix sort sur le téléphone bébé tant que vous appuyez. Le reste du temps, le téléphone bébé ne joue aucun son reçu.
 - **Veilleuse** : allume une lumière douce sur l'écran du téléphone bébé (l'application doit y être ouverte).
 - **Berceuses** : bruit rose, vagues, battements de cœur ou mélodies, avec arrêt automatique. La détection des pleurs est en pause pendant le son.
 
 ## Sensibilité
 
-Sur le téléphone bébé, *Réglages → Sensibilité de la détection* :
+Le seuil d'alerte suit le bruit de fond de la chambre (ventilateur, bruit blanc, rue) : il se cale pendant la première minute, puis s'ajuste en continu. Sur le téléphone bébé, *Réglages → Sensibilité de la détection* règle l'écart avec ce bruit de fond :
 
-- **Faible** : seulement les pleurs francs (chambre bruyante, rue passante) ;
-- **Moyenne** : réglage conseillé ;
-- **Élevée** : pleurs faibles ou lointains, au prix de quelques fausses alertes.
+- **Faible** : 18 dB au-dessus, seulement les pleurs francs ;
+- **Moyenne** : 12 dB, réglage conseillé ;
+- **Élevée** : 7 dB, pleurs faibles ou lointains, au prix de quelques fausses alertes.
+
+## Écran du téléphone bébé
+
+Tant que la surveillance tourne et que l'application est affichée, l'écran reste allumé, puis passe au noir, luminosité minimale, au bout de 30 secondes. Un appui réaffiche les commandes. Au premier démarrage, l'application demande l'autorisation de **fonctionner en arrière-plan** : acceptez-la, sur le téléphone bébé comme sur les téléphones parents, sinon certains téléphones (Samsung, Xiaomi, Huawei…) coupent la surveillance quand l'écran s'éteint.
 
 ## Écouter hors de la maison
 
@@ -70,7 +75,9 @@ Il faut le NAS configuré ([deploy/README.md](../deploy/README.md)), puis :
 | --- | --- |
 | Le QR code n'est pas reconnu | Rapprocher le téléphone, éviter les reflets ; vérifier que les deux applications ont la même version |
 | « Téléphone bébé injoignable » | Vérifier que le téléphone bébé est allumé, branché, sur le Wi-Fi, et que la notification « Babyphone actif » est présente |
-| Pas d'alerte de pleurs | Augmenter la sensibilité, rapprocher le téléphone du lit, vérifier *Me prévenir pour* et les notifications du téléphone parent |
+| Pas d'alerte de pleurs | Regarder la jauge *Bruit dans la chambre* : si les pleurs ne dépassent pas le trait, augmenter la sensibilité ou rapprocher le téléphone du lit. Vérifier *Me prévenir pour* et les notifications du téléphone parent |
+| Écho ou sifflement pendant un essai | Les deux téléphones sont trop proches : chacun capte le son de l'autre. Faire l'essai dans deux pièces différentes |
+| Le téléphone bébé s'arrête écran éteint | Accepter l'autorisation d'activité en arrière-plan (carte rouge sur l'écran) ; sur Samsung, retirer aussi l'application des *Applications en veille* |
 | « Refusé par le NAS » | Vérifier l'adresse et le code d'enrôlement ; après un changement de NAS, ressaisir le code |
 | La veilleuse ne s'allume pas | Ouvrir l'application sur le téléphone bébé et laisser l'écran allumé |
 

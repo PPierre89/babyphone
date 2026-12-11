@@ -11,6 +11,7 @@ android {
 
 dependencies {
     implementation(project(":core:data"))
+    implementation(project(":core:ui"))
     implementation(project(":core:media"))
     implementation(project(":core:network"))
     implementation(project(":feature:pairing"))
