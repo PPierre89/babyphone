@@ -71,13 +71,15 @@ func testConfig(t *testing.T, limits Limits) Config {
 	}
 }
 
+func testLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
+
 func newTestServer(t *testing.T, cfg Config) (*httptest.Server, *Store) {
 	t.Helper()
 	store, err := OpenStore(cfg.DataDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(NewHandler(cfg, NewHub(cfg, store, slog.New(slog.NewTextHandler(io.Discard, nil)))))
+	srv := httptest.NewServer(NewHandler(cfg, NewHub(cfg, store, testLogger())))
 	t.Cleanup(srv.Close)
 	return srv, store
 }

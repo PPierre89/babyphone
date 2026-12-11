@@ -39,15 +39,17 @@ Hors périmètre : téléphone rooté ou compromis au niveau du système, attaqu
 | 10 | Un parent modifie la liste de la famille | Seul le téléphone bébé propriétaire peut synchroniser | idem |
 | 11 | Déni de service sur le serveur | Taille 64 Kio, 20 messages/s, 8 appareils, authentification en 10 s, file d'envoi bornée | `TestOversizedMessageClosesConnection`, `TestRateLimit`, `TestAuthTimeout` |
 | 12 | Page web malveillante qui se connecte au NAS | En-tête `Origin` refusé | `TestRejectsBrowserOrigin` |
-| 13 | Relais TURN utilisé pour atteindre le réseau local | `denied-peer-ip` sur toutes les plages privées, identifiants temporaires, quotas | revue de `turnserver.conf` |
+| 13 | Relais TURN détourné vers le NAS ou ses conteneurs | Identifiants temporaires réservés aux téléphones authentifiés ; boucle locale, réseaux Docker et adresses spéciales interdits ; 20 relais au plus | `TestPeerFilter`, `TestEmbeddedTURNAllocation` |
 | 14 | Interception TLS par une autorité ajoutée sur le téléphone | `networkSecurityConfig` : autorités du système uniquement, aucun trafic en clair | revue de configuration |
 | 15 | Extraction des clés depuis le téléphone | Clés d'appareil et de lien dans l'Android Keystore (StrongBox si présent), non exportables ; `allowBackup=false` | revue de code |
 | 16 | Fuite de secrets dans les journaux | Secret d'appairage absent de `toString`, payloads jamais journalisés par le serveur, logs de debug retirés en release | `PairingPayloadTest`, revue |
 | 17 | Commande hors bornes (volume, durée) | Valeurs validées et bornées par le téléphone bébé | revue de `applyCommand` |
 | 18 | Enregistrement à l'insu | Aucun enregistrement du son ni de l'image ; caméra allumée seulement sur demande, signalée à l'écran du bébé | revue de code |
-| 19 | Chaîne d'approvisionnement | Actions épinglées par empreinte, `govulncheck`, Dependabot, APK signé, SBOM, attestations de provenance | CI |
+| 19 | Certificat du NAS intercepté ou expiré | Let's Encrypt automatique (TLS-ALPN-01), TLS 1.2 minimum ; la sécurité ne repose pas dessus (scellement) | revue de `public.go` |
+| 20 | Code d'enrôlement deviné | 125 bits générés au premier lancement, temps constant, débit limité | `TestEnrollmentCodeFormat`, `TestEnrollmentRefusals` |
+| 21 | Chaîne d'approvisionnement | Actions épinglées par empreinte, `govulncheck`, Dependabot, APK signé, SBOM, attestations de provenance | CI |
 
-Résultat des tests automatisés au moment de l'audit : tous les tests Android (JVM) et Go passent, `go vet` et Android Lint sans erreur. Couverture Go : environ 76 %.
+Résultat des tests automatisés au moment de l'audit : tous les tests Android (JVM) et Go passent, `go vet` et Android Lint sans erreur. Couverture Go : environ 69 % (le relais TURN est testé avec une vraie allocation).
 
 ## Risques résiduels
 
@@ -55,6 +57,7 @@ Résultat des tests automatisés au moment de l'audit : tous les tests Android (
 - **Déni de service local** : un appareil du Wi-Fi peut saturer le port du téléphone bébé (6 connexions au plus, poignée de main limitée à 10 s). Le parent est alors alerté de la coupure.
 - **Détection heuristique** (ADR 0010) : un babyphone n'est pas un dispositif médical ; l'application le rappelle et propose l'alerte « tout bruit ».
 - **Téléphone parent perdu** : retirer ce téléphone depuis le téléphone bébé coupe immédiatement son accès (local et NAS).
+- **Relais vers le réseau local** : pour que l'écoute en 4G fonctionne quelle que soit la box, le relais peut envoyer de l'UDP vers 192.168.0.0/16 et 10.0.0.0/8. Un téléphone appairé (et lui seul) pourrait s'en servir pour joindre un service UDP du réseau de la maison (ADR 0012).
 - **Pas d'épinglage du certificat du NAS** : volontaire (ADR 0009) ; un attaquant capable d'émettre un certificat valide n'obtient que des métadonnées.
 
 ## À vérifier sur téléphones (non testable en CI)

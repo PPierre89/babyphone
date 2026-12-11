@@ -58,9 +58,9 @@
     <string name="baby_forget">Retirer</string>
 
     <string name="baby_remote">Accès à distance (NAS)</string>
-    <string name="baby_remote_help">Pour écouter hors de la maison. Le NAS relaie les messages sans pouvoir les lire. Le code d\'enrôlement est dans le fichier .env du NAS (ENROLLMENT_TOKEN) et n\'est demandé qu\'une fois.</string>
-    <string name="baby_remote_url">Adresse du NAS (wss://…)</string>
-    <string name="baby_remote_token">Code d\'enrôlement</string>
+    <string name="baby_remote_help">Pour écouter hors de la maison. Le NAS relaie les messages sans pouvoir les lire. Le code d\'enrôlement s\'affiche dans le journal du conteneur babyphone sur le NAS ; il n\'est demandé qu\'une fois.</string>
+    <string name="baby_remote_url">Adresse du NAS</string>
+    <string name="baby_remote_token">Code d\'enrôlement (journal du NAS)</string>
     <string name="baby_remote_disable">Désactiver</string>
     <string name="baby_remote_disabled">Désactivé : écoute sur le Wi-Fi uniquement.</string>
     <string name="baby_remote_connecting">Connexion au NAS…</string>

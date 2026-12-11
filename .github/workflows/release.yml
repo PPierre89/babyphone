@@ -125,7 +125,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
-      # Tags : X.Y.Z, X.Y, et latest (sauf préversion).
+      # Tags : X.Y.Z, X.Y, X (celui du docker-compose.yml) et latest (sauf préversion).
       - id: meta
         uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
@@ -133,6 +133,7 @@ jobs:
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}},enable=${{ needs.prepare.outputs.prerelease == 'false' }}
+            type=semver,pattern={{major}},enable=${{ needs.prepare.outputs.prerelease == 'false' }}
           flavor: |
             latest=${{ needs.prepare.outputs.prerelease == 'false' }}
 
@@ -174,8 +175,9 @@ jobs:
 
       - name: Paquet de déploiement NAS et empreintes
         run: |
-          sed -i "s/^SIGNALING_VERSION=.*/SIGNALING_VERSION=$VERSION/" deploy/.env.example
-          tar -czf "dist/babyphone-deploy-$VERSION.tar.gz" --exclude=.env deploy
+          sed -i "s#babyphone-signaling:edge#babyphone-signaling:$VERSION#" deploy/docker-compose.yml
+          grep -q "babyphone-signaling:$VERSION" deploy/docker-compose.yml
+          tar -czf "dist/babyphone-deploy-$VERSION.tar.gz" deploy
           cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
 
       - name: Créer la release GitHub
@@ -188,7 +190,7 @@ jobs:
           ## Installation
 
           - **Application** : \`babyphone-$VERSION.apk\` sur les deux téléphones.
-          - **NAS** : image \`$IMAGE:$VERSION\` (amd64 et arm64). Dans \`deploy/.env\`, mettre \`SIGNALING_VERSION=$VERSION\` puis \`docker compose pull && docker compose up -d\`.
+          - **NAS** : image \`$IMAGE:$VERSION\` (amd64 et arm64). Dans le projet Docker du NAS, mettre l'image à \`$VERSION\` (ou \`1\` pour suivre les correctifs) puis redéployer : voir \`deploy/README.md\`.
 
           ## Vérifier ce que vous installez
 
@@ -200,6 +202,12 @@ jobs:
 
           EOF
           sed -i 's/^          //' notes.md
-          flags=(--verify-tag --generate-notes --notes-file notes.md --title "Babyphone $VERSION")
-          [ "$PRERELEASE" = "true" ] && flags+=(--prerelease)
-          gh release create "$TAG" "${flags[@]}" dist/*
+          # Release déjà créée depuis le site GitHub (le tag a déclenché ce workflow) : on la complète.
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+            gh release edit "$TAG" --title "Babyphone $VERSION" --notes-file notes.md --prerelease="$PRERELEASE"
+          else
+            flags=(--verify-tag --generate-notes --notes-file notes.md --title "Babyphone $VERSION")
+            [ "$PRERELEASE" = "true" ] && flags+=(--prerelease)
+            gh release create "$TAG" "${flags[@]}" dist/*
+          fi

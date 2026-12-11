@@ -68,8 +68,8 @@ Connexion WebSocket : `wss://<domaine>/ws?family=<id>&device=<id>`. Une requête
 2. Appareil → serveur, dans les 10 s :
    - `auth` `{"signature"}` : signature ECDSA P-256 / SHA-256 (DER, base64url) de
      `"babyphone-auth-v1\n" + family + "\n" + device + "\n" + nonce` avec la clé Keystore de l'appareil ;
-   - ou, pour créer la famille, `enroll` `{"token", "publicKey", "signature"}` : `token` = `ENROLLMENT_TOKEN` du NAS, `publicKey` = clé X.509 (base64url). Le premier appareil (le téléphone bébé) devient propriétaire de la famille.
-3. Serveur → appareil : `welcome` `{"peers": ["id", …], "iceServers": [{"urls", "username", "credential"}]}` (identifiants TURN valables 24 h), ou `error` puis fermeture.
+   - ou, pour créer la famille, `enroll` `{"token", "publicKey", "signature"}` : `token` = code d'enrôlement du NAS (généré au premier lancement et affiché dans son journal ; casse, espaces et tirets ignorés), `publicKey` = clé X.509 (base64url). Le premier appareil (le téléphone bébé) devient propriétaire de la famille.
+3. Serveur → appareil : `welcome` `{"peers": ["id", …], "iceServers": [{"urls", "username", "credential"}]}` (relais STUN/TURN intégré au serveur, identifiants valables 24 h), ou `error` puis fermeture.
 
 ### Liste des appareils
 

@@ -108,15 +108,17 @@ internal fun BabySettings(state: BabySnapshot) {
 private fun RemoteSettings(cfg: LocalConfig, state: BabySnapshot, edit: ((LocalConfig) -> LocalConfig) -> Unit) {
     Section(stringResource(R.string.baby_remote)) {
         Text(stringResource(R.string.baby_remote_help), style = MaterialTheme.typography.bodySmall)
-        var url by remember(cfg.serverUrl) { mutableStateOf(cfg.serverUrl ?: "wss://") }
+        // On accepte « monbebe.duckdns.org » aussi bien que « wss://… » ou « https://… ».
+        var address by remember(cfg.serverUrl) { mutableStateOf(cfg.serverUrl?.removePrefix("wss://").orEmpty()) }
         var token by remember { mutableStateOf("") }
-        val validUrl = url.startsWith("wss://") && url.length > "wss://".length + 3 && !url.contains(' ')
+        val url = normalizeServerAddress(address)
         OutlinedTextField(
-            value = url,
-            onValueChange = { url = it.trim() },
+            value = address,
+            onValueChange = { address = it.trim() },
             label = { Text(stringResource(R.string.baby_remote_url)) },
+            placeholder = { Text("monbebe.duckdns.org") },
             singleLine = true,
-            isError = !validUrl && url != "wss://",
+            isError = address.isNotEmpty() && url == null,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -132,8 +134,9 @@ private fun RemoteSettings(cfg: LocalConfig, state: BabySnapshot, edit: ((LocalC
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
-                enabled = validUrl && (cfg.remoteEnrolled || token.length >= 16),
+                enabled = url != null && (cfg.remoteEnrolled || token.length >= 16),
                 onClick = {
+                    val url = url ?: return@Button
                     edit { c ->
                         val changed = c.serverUrl != url
                         c.copy(
@@ -163,4 +166,14 @@ private fun RemoteSettings(cfg: LocalConfig, state: BabySnapshot, edit: ((LocalC
             style = MaterialTheme.typography.bodySmall,
         )
     }
+}
+
+private val hostPattern = Regex("""^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+(:\d{1,5})?$""")
+
+/** « monbebe.duckdns.org », « https://monbebe.duckdns.org/ » ou « wss://… » → « wss://monbebe.duckdns.org ». */
+internal fun normalizeServerAddress(input: String): String? {
+    val host = input.trim().lowercase()
+        .removePrefix("wss://").removePrefix("https://")
+        .trimEnd('/')
+    return if (hostPattern.matches(host)) "wss://$host" else null
 }

@@ -29,4 +29,4 @@ L'application et le serveur partagent un protocole : une app 0.3 doit fonctionne
 
 - Aucun fichier de version à modifier à la main ; un build local s'appelle `0.0.0-dev`.
 - Le `versionCode` limite Y et Z à 999, ce qui laisse de la marge.
-- Le NAS épingle une version précise (`SIGNALING_VERSION` dans `.env`) : une mise à jour est un choix explicite.
+- Le NAS suit une version majeure (`:1`, correctifs compris) ou épingle une version précise dans son projet Docker ; avant la 1.0, l'image `edge` suit `main` (ADR 0012).

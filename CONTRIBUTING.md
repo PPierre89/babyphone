@@ -38,7 +38,7 @@ cd android && ./gradlew lint testDebugUnitTest assembleDebug
 cd server/signaling && gofmt -l . && go vet ./... && go test -race ./...
 
 # Déploiement
-cd deploy && docker compose --env-file .env.example config -q
+docker compose -f deploy/docker-compose.yml config -q
 ```
 
 ## Ce que fait la CI
@@ -46,7 +46,7 @@ cd deploy && docker compose --env-file .env.example config -q
 | Workflow | Quand | Ce qu'il vérifie |
 | --- | --- | --- |
 | `android.yml` | `android/**` modifié | Lint, tests unitaires, APK debug téléchargeable ; build release (R8) sur `main` uniquement |
-| `server.yml` | `server/**` ou `deploy/**` modifié | `gofmt`, `go vet`, tests avec détecteur de concurrence et couverture, `govulncheck`, image Docker (arm64 en plus sur `main`), `docker compose` et Caddyfile valides |
+| `server.yml` | `server/**` ou `deploy/**` modifié | `gofmt`, `go vet`, tests avec détecteur de concurrence et couverture, `govulncheck`, image Docker (arm64 en plus sur `main`, publiée sous le tag `edge`), `docker compose` valide |
 | `pr.yml` | Toute PR | Format du titre, étiquette |
 | `release.yml` | Tag `v*` | Voir [docs/RELEASING.md](docs/RELEASING.md) |
 

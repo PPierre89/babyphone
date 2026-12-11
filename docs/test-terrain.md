@@ -45,7 +45,8 @@ Pour chaque réglage de sensibilité (faible, moyenne, élevée), téléphone b�
 
 ## 5. À distance (NAS)
 
-- [ ] Bébé : renseigner `wss://…` et le code d'enrôlement → « Connecté au NAS ».
+- [ ] NAS installé selon `deploy/README.md` ; `https://<domaine>/healthz` répond `ok` en 4G.
+- [ ] Bébé : renseigner le domaine et le code d'enrôlement du journal → « Connecté au NAS ».
 - [ ] Ré-appairer le parent (pour qu'il reçoive l'adresse du NAS).
 - [ ] Parent en 4G (Wi-Fi coupé) : « Écouter » → chemin « À distance… » en moins de 10 s ; noter si c'est direct ou via le relais.
 - [ ] Alerte reçue en 4G, en veille, écran éteint, 30 minutes après le début.

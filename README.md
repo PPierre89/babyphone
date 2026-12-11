@@ -55,7 +55,7 @@ android/                 Application Android (Kotlin, Jetpack Compose, Hilt)
 ├── feature/baby/        Service de la chambre : diffusion, détection, appairage, veilleuse, berceuses
 └── feature/parent/      Service d'écoute et de veille, alertes, vidéo, « parler »
 server/signaling/        Serveur de signalisation (Go), voir PROTOCOL.md
-deploy/                  Docker Compose pour le NAS : Caddy, signalisation, coturn
+deploy/                  Le conteneur du NAS (signalisation, HTTPS, relais 4G) et son guide d'installation
 docs/adr/                Décisions d'architecture
 ```
 
@@ -64,7 +64,7 @@ docs/adr/                Décisions d'architecture
 Télécharger la dernière version sur la page [Releases](https://github.com/PPierre89/babyphone/releases) :
 
 - `babyphone-X.Y.Z.apk` sur les deux téléphones (autoriser l'installation depuis cette source) ;
-- sur le NAS, suivre [deploy/README.md](deploy/README.md) avec la même version.
+- sur le NAS (facultatif, pour écouter hors de la maison) : un seul conteneur à coller dans Docker, guide pas à pas pour UGOS Pro dans [deploy/README.md](deploy/README.md).
 
 Chaque release est signée et accompagnée d'empreintes et d'attestations de provenance : voir [SECURITY.md](SECURITY.md#vérifier-ce-que-vous-installez).
 
@@ -87,7 +87,7 @@ L'APK de debug de chaque build est aussi téléchargeable dans l'onglet *Actions
 ```bash
 cd server/signaling
 go test -race ./...
-ENROLLMENT_TOKEN=code-de-developpement DATA_DIR=/tmp/babyphone go run .
+DATA_DIR=/tmp/babyphone go run .   # HTTP sur :8080, code d'enrôlement affiché au démarrage
 ```
 
 ### Sur le NAS
@@ -137,3 +137,4 @@ Modèle de menace, mesures et résultats de l'audit : [docs/securite.md](docs/se
 - [0009 — Accès à distance : défi signé, messages scellés, sans ntfy](docs/adr/0009-acces-distant.md)
 - [0010 — Détection des pleurs par analyse de hauteur](docs/adr/0010-detection-pleurs.md)
 - [0011 — Vidéo, talk-back, veilleuse, berceuses](docs/adr/0011-fonctions-v1.md)
+- [0012 — Un seul conteneur sur le NAS](docs/adr/0012-serveur-tout-en-un.md)

@@ -249,7 +249,7 @@ func (h *Hub) authenticate(ctx context.Context, conn *websocket.Conn, family, de
 		}
 		return ""
 	case "enroll":
-		if !h.enrolls.Allow() || !sameSecret(p.Token, h.cfg.EnrollmentToken) {
+		if !h.enrolls.Allow() || !sameSecret(normalizeCode(p.Token), normalizeCode(h.cfg.EnrollmentToken)) {
 			h.log.Warn("enrôlement refusé", "family", family)
 			return "enrollment_refused"
 		}

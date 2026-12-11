@@ -1,65 +1,121 @@
-# Déploiement sur le NAS
+# Installer le serveur sur le NAS
 
-Le NAS n'est utile que pour **écouter hors de la maison** (4G, travail, vacances chez les grands-parents). Sur le Wi-Fi de la maison, les téléphones se parlent directement et n'ont pas besoin de lui.
+Le NAS ne sert qu'à **écouter hors de la maison** (4G, travail, vacances). Sur le Wi-Fi de la maison, les téléphones se parlent directement et n'en ont pas besoin.
 
-Deux services dans Docker Compose : **Caddy** (seul exposé, TLS automatique) et **signalisation** (Go). Le relais **coturn** (profil `remote`) permet aux téléphones de se joindre depuis la 4G.
+Tout tient dans **un seul conteneur**, sans fichier de configuration. Il obtient seul son certificat HTTPS, sert de relais pour la 4G, met à jour votre nom de domaine DuckDNS et crée son code d'enrôlement. Il ne voit jamais le son, l'image ni le contenu des messages : tout est chiffré de bout en bout par les téléphones.
 
-Le NAS ne voit jamais le son ni l'image, ni le contenu des messages (alertes, état, commandes) : tout est chiffré de bout en bout par les téléphones. Il connaît seulement les clés publiques des téléphones de la famille, pour les authentifier.
+Compter 15 minutes, une seule fois.
 
-## Prérequis
+## 1. Un nom de domaine gratuit (DuckDNS)
 
-- Un NAS capable de faire tourner Docker Compose (Synology Container Manager, QNAP Container Station, ou Docker installé à la main).
-- Un nom de domaine (ou sous-domaine) pointant vers l'IP publique de la box. Un DNS dynamique fait l'affaire.
-- Sur la box, redirection vers le NAS des ports **80/tcp** et **443/tcp+udp**, et pour le relais **3478/udp** et **49160-49200/udp**.
+Les téléphones doivent trouver la box depuis Internet, même si son adresse change.
 
-## Installation
+1. Aller sur [duckdns.org](https://www.duckdns.org) et se connecter (compte Google, GitHub…).
+2. Choisir un sous-domaine, par exemple `penpenic-bebe`, puis **add domain**. Le domaine est `penpenic-bebe.duckdns.org`.
+3. Noter le **token** affiché en haut de la page : le conteneur s'en sert pour tenir l'adresse à jour.
 
-Récupérer le paquet `babyphone-deploy-X.Y.Z.tar.gz` de la [dernière release](https://github.com/PPierre89/babyphone/releases) (ou ce dossier du dépôt), puis :
+Vous avez déjà un domaine ou le DDNS de UGOS Pro (*Panneau de configuration → Connexion de l'appareil → Accès à distance → DDNS*) ? Utilisez-le et laissez `DUCKDNS_TOKEN` vide.
 
-```bash
-tar -xzf babyphone-deploy-X.Y.Z.tar.gz && cd deploy
-cp .env.example .env
-openssl rand -base64 24    # → ENROLLMENT_TOKEN
-openssl rand -base64 32    # → TURN_SECRET
-# Renseigner aussi SIGNALING_DOMAIN, ACME_EMAIL, TURN_URLS et PUBLIC_IP
-chmod 600 .env
+## 2. Ouvrir trois ports sur la box
 
-docker compose --env-file .env --profile remote pull     # image publiée, amd64 ou arm64 selon le NAS
-docker compose --env-file .env --profile remote up -d
-docker compose ps                         # tous les services doivent être "healthy" ou "running"
-curl https://<SIGNALING_DOMAIN>/healthz   # doit répondre "ok"
+Dans l'interface de la box (menu *NAT/PAT*, *Redirection de ports* ou *Gestion des ports*), rediriger vers l'adresse IP du NAS :
+
+| Port de la box | Protocole | Vers le NAS, port | Rôle |
+| --- | --- | --- | --- |
+| 443 | TCP | **8443** | HTTPS : connexion des téléphones et certificat Let's Encrypt |
+| 3478 | UDP | 3478 | Relais 4G |
+| 49160 à 49200 | UDP | 49160 à 49200 | Relais 4G |
+
+Donner au NAS une adresse IP fixe sur la box (bail DHCP statique), sinon les redirections finiront par pointer dans le vide. Aucun port de l'interface UGOS n'est concerné : elle reste inaccessible depuis Internet.
+
+Si la box ne sait pas rediriger le port 443 vers un autre port (8443) : dans le projet ci-dessous, remplacer `"8443:8443/tcp"` par `"443:8443/tcp"`, après avoir libéré le port 443 du NAS dans UGOS Pro.
+
+## 3. Créer le projet Docker sur le NAS (UGOS Pro)
+
+1. **App Center** → installer **Docker** si ce n'est pas déjà fait.
+2. Ouvrir **Docker** → **Projet** → **Créer**.
+   - Nom du projet : `babyphone`.
+   - Chemin de stockage : créer un dossier `babyphone` (dans le dossier partagé `docker`, par exemple).
+   - Dans la zone de configuration Compose, coller le contenu de [`docker-compose.yml`](docker-compose.yml).
+3. Dans le texte collé, remplacer **seulement deux valeurs** :
+   - `DOMAIN` : votre domaine, par exemple `penpenic-bebe.duckdns.org` ;
+   - `DUCKDNS_TOKEN` : le token DuckDNS (ou laisser `""`).
+4. Valider : UGOS télécharge l'image (amd64, convient au DXP4800 Plus) et démarre le conteneur.
+
+## 4. Récupérer le code d'enrôlement
+
+Docker → **Conteneur** → `babyphone` → **Journal**. Au démarrage, le serveur affiche :
+
+```
+================================================================
+ Babyphone : serveur prêt (version …)
+ Adresse à saisir sur le téléphone bébé : penpenic-bebe.duckdns.org
+ Code d'enrôlement                      : 7KQ4M-2XDPA-9FTHZ-W6CNB-R5EJ1
+ Relais 4G : UDP 3478 et 49160-49200 à rediriger sur la box
+================================================================
 ```
 
-Sans release publiée, ou pour tester une modification locale : ajouter `--build` à `up -d` pour compiler l'image sur le NAS.
+Moins d'une minute plus tard, le journal doit aussi indiquer **« certificat HTTPS prêt »**. Vérification depuis un téléphone en 4G (Wi-Fi coupé) : ouvrir `https://penpenic-bebe.duckdns.org/healthz` dans le navigateur doit afficher `ok`.
 
-## Relier les téléphones
+Le code est conservé d'un redémarrage à l'autre. Ne le communiquez à personne : il permet de créer une famille sur votre NAS.
 
-1. Sur le **téléphone bébé** : *Réglages → Accès à distance*, saisir `wss://<SIGNALING_DOMAIN>` et le code `ENROLLMENT_TOKEN`. L'état passe à « Connecté au NAS » : la famille est créée et le code n'est plus jamais demandé.
-2. Appairer (ou ré-appairer) les **téléphones parents** par QR code, à la maison : ils reçoivent l'adresse du NAS, et le téléphone bébé les déclare lui-même auprès du NAS.
-3. Un parent retiré sur le téléphone bébé perd aussitôt l'accès au NAS.
+## 5. Relier les téléphones
 
-Le code d'enrôlement ne sert qu'à créer une famille. Une fois vos téléphones bébé enrôlés, vous pouvez le remplacer par une nouvelle valeur aléatoire pour fermer l'enrôlement.
+1. **Téléphone bébé** : *Réglages → Accès à distance*. Adresse : `penpenic-bebe.duckdns.org` ; code : celui du journal (majuscules, espaces et tirets indifférents). **Enregistrer** : l'état passe à « Connecté au NAS ».
+2. **Téléphones parents** : les ré-appairer une fois, à la maison, par QR code. Ils reçoivent l'adresse du NAS, et le téléphone bébé les déclare lui-même au serveur.
+3. Hors de la maison, **Écouter** et **Veille** passent automatiquement par le NAS.
+
+Un parent retiré sur le téléphone bébé perd aussitôt l'accès au NAS.
 
 ## Mettre à jour
 
-Changer `SIGNALING_VERSION` dans `.env`, puis `pull` et `up -d` (détails dans [docs/RELEASING.md](../docs/RELEASING.md#procédure)). La version effectivement lancée apparaît dans `docker compose logs signaling`. Le volume `signaling_data` (liste des familles) est conservé.
+L'image `edge` suit la version en développement ; après la version 1.0, remplacer `:edge` par `:1` dans le projet pour recevoir les correctifs.
+
+Pour appliquer une nouvelle version : dans **Docker → Projet → babyphone**, arrêter le projet, supprimer l'image `ghcr.io/ppierre89/babyphone-signaling` dans **Image**, puis redémarrer le projet (l'image la plus récente est retéléchargée). Les familles, le code et le certificat sont dans le volume `babyphone_data` : ils sont conservés.
+
+## En cas de problème
+
+| Dans le journal ou sur le téléphone | Cause probable |
+| --- | --- |
+| « certificat HTTPS pas encore obtenu » | Le domaine ne pointe pas vers la box, ou le port 443 de la box n'est pas redirigé vers le port 8443 du NAS |
+| « DuckDNS a refusé la mise à jour » | `DOMAIN` ou `DUCKDNS_TOKEN` mal recopié |
+| « Refusé par le NAS (enrollment_refused) » sur le téléphone bébé | Code d'enrôlement mal recopié : le relire dans le journal |
+| L'écoute à distance démarre mais reste muette | Ports UDP 3478 et 49160-49200 non redirigés sur la box |
+| Le projet ne démarre pas : port déjà utilisé | Un autre conteneur utilise 8443 ou 3478 : changer le premier nombre (côté NAS) dans `ports`, et la redirection de la box en conséquence |
 
 ## Sauvegarde
 
-Seul le volume `signaling_data` contient un état (familles et clés publiques, aucun secret). Le perdre oblige seulement à ressaisir le code d'enrôlement sur le téléphone bébé. Le fichier `.env`, lui, contient des secrets : sauvegarde chiffrée, hors du NAS.
+Rien d'indispensable : le volume `babyphone_data` contient les clés publiques des téléphones, le certificat et les secrets générés. Le perdre oblige seulement à ressaisir le nouveau code d'enrôlement sur le téléphone bébé.
+
+## Réglages avancés (facultatifs)
+
+Variables d'environnement du conteneur, toutes facultatives à part `DOMAIN` :
+
+| Variable | Rôle |
+| --- | --- |
+| `DOMAIN` | Nom public du NAS. Sans lui : HTTP simple sur le port 8080, à placer derrière votre propre proxy HTTPS |
+| `DUCKDNS_TOKEN` | Mise à jour automatique d'un domaine `.duckdns.org` |
+| `PUBLIC_IP` | Adresse IPv4 publique fixe, si le domaine ne la donne pas |
+| `ENROLLMENT_TOKEN` | Imposer son propre code (16 caractères au moins) plutôt que le code généré |
+| `ENROLLMENT_CLOSED=true` | Fermer l'enrôlement une fois vos téléphones bébé reliés |
+| `RELAY_PORTS`, `TURN_PORT` | Autre plage pour le relais (à reporter dans `ports` et sur la box) |
+| `TURN_DISABLED=true` | Pas de relais 4G (écoute à distance seulement si les réseaux le permettent) |
+| `TURN_URLS`, `TURN_SECRET` | Utiliser un relais coturn externe à la place du relais intégré |
+| `ACME_EMAIL` | Adresse de contact pour Let's Encrypt |
+
+Sur un autre NAS ou un serveur Linux : copier `docker-compose.yml`, remplir `DOMAIN`, puis `docker compose up -d` et `docker compose logs babyphone`.
 
 ## Sécurité appliquée
 
 | Mesure | Où |
 | --- | --- |
-| TLS 1.3 uniquement, HSTS, certificat Let's Encrypt renouvelé automatiquement | `caddy/Caddyfile` |
-| Seules `/ws` et `/healthz` publiées, administration Caddy désactivée | `caddy/Caddyfile` |
-| Authentification de chaque téléphone par signature d'un défi (clé du matériel sécurisé du téléphone) | `server/signaling/hub.go` |
-| Enrôlement limité en débit, code comparé en temps constant | `server/signaling/hub.go` |
+| TLS 1.2 minimum (Android 8 et 9) ou 1.3, certificat Let's Encrypt renouvelé automatiquement | `server/signaling/public.go` |
+| Seules `/ws` et `/healthz` existent, aucune interface d'administration | `server/signaling/main.go` |
+| Authentification de chaque téléphone par signature d'un défi (clé du matériel sécurisé) | `server/signaling/hub.go` |
+| Code d'enrôlement de 125 bits, comparé en temps constant, tentatives limitées en débit | `server/signaling/secrets.go`, `hub.go` |
 | Contenu des messages scellé de bout en bout (AES-256-GCM), illisible pour le NAS | application Android |
-| Signalisation sur un réseau interne sans accès Internet sortant | `docker-compose.yml` |
-| Conteneurs en lecture seule (hors volume de données), sans capacités Linux, `no-new-privileges`, mémoire limitée | `docker-compose.yml` |
-| Image de signalisation distroless, utilisateur non root | `server/signaling/Dockerfile` |
-| TURN : identifiants temporaires (24 h), relais interdit vers les adresses privées, quotas | `coturn/turnserver.conf` |
+| Relais : identifiants temporaires (24 h) réservés aux téléphones authentifiés, 20 relais au plus, interdit vers la boucle locale, les réseaux Docker du NAS et les adresses spéciales | `server/signaling/turnserver.go` |
+| Conteneur en lecture seule (hors volume de données), sans capacités Linux, `no-new-privileges`, mémoire limitée | `docker-compose.yml` |
+| Image distroless, utilisateur non root | `server/signaling/Dockerfile` |
 
-À faire côté NAS : mises à jour automatiques du système, NAS dans un VLAN dédié si la box le permet.
+À faire côté NAS : mises à jour automatiques de UGOS Pro, et NAS dans un VLAN dédié si la box le permet.

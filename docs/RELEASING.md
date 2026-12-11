@@ -1,14 +1,14 @@
 # Publier une version
 
-Une release = un tag `vX.Y.Z` poussé sur `main`. Le workflow [`release.yml`](../.github/workflows/release.yml) fait le reste en 10 minutes environ. Les règles de numérotation sont dans l'[ADR 0006](adr/0006-versioning.md).
+Une release = un tag `vX.Y.Z` sur `main`, créé depuis le site GitHub ou en ligne de commande. Le workflow [`release.yml`](../.github/workflows/release.yml) fait le reste en 10 minutes environ. Les règles de numérotation sont dans l'[ADR 0006](adr/0006-versioning.md).
 
 ## Ce que produit une release
 
 | Livrable | Où |
 | --- | --- |
 | `babyphone-X.Y.Z.apk`, signé avec la clé de release, vérifié par `apksigner` | Page de la release GitHub |
-| Image `ghcr.io/ppierre89/babyphone-signaling:X.Y.Z` (+ `X.Y` et `latest`), amd64 et arm64, avec SBOM | GitHub Container Registry |
-| `babyphone-deploy-X.Y.Z.tar.gz` : le dossier `deploy/`, `SIGNALING_VERSION` déjà renseigné | Page de la release |
+| Image `ghcr.io/ppierre89/babyphone-signaling:X.Y.Z` (+ `X.Y`, `X` et `latest`), amd64 et arm64, avec SBOM | GitHub Container Registry |
+| `babyphone-deploy-X.Y.Z.tar.gz` : le dossier `deploy/`, image déjà fixée sur `X.Y.Z` | Page de la release |
 | `SHA256SUMS` et attestations de provenance (APK et image) | Page de la release, GitHub |
 | Notes de version classées (nouveautés, correctifs, sécurité…) | Générées depuis les titres des PR |
 
@@ -23,6 +23,10 @@ Une release = un tag `vX.Y.Z` poussé sur `main`. Le workflow [`release.yml`](..
 
 ## Procédure
 
+Depuis le site GitHub : onglet **Releases** → **Draft a new release** → **Choose a tag**, saisir `v0.2.0` et **Create new tag** sur `main` → **Publish release**. Le workflow complète la release (APK, paquet NAS, empreintes) en une dizaine de minutes.
+
+En ligne de commande :
+
 ```bash
 git switch main && git pull
 git log --oneline $(git describe --tags --abbrev=0 2>/dev/null)..HEAD   # ce qui part dans la version
@@ -32,14 +36,11 @@ git push origin v0.2.0
 
 Suivre l'avancement dans l'onglet *Actions*. Le workflow refuse un tag mal formé ou qui ne pointe pas sur `main`.
 
-Ensuite, sur le NAS :
+Ensuite, sur le NAS : voir [deploy/README.md](../deploy/README.md#mettre-à-jour). La version lancée s'affiche dans le journal du conteneur.
 
-```bash
-cd deploy
-sed -i 's/^SIGNALING_VERSION=.*/SIGNALING_VERSION=0.2.0/' .env
-docker compose --env-file .env pull && docker compose --env-file .env up -d
-docker compose logs signaling | grep version
-```
+### Image publique (une seule fois)
+
+À la première publication, GitHub crée l'image en privé : le NAS ne pourrait pas la télécharger. Sur le site GitHub : votre profil → **Packages** → `babyphone-signaling` → **Package settings** → **Change visibility** → **Public**. L'image `edge` (publiée à chaque fusion sur `main`) est la même : un seul réglage suffit pour toutes les versions.
 
 Et sur les téléphones : installer `babyphone-0.2.0.apk` par-dessus l'ancienne version (les données sont conservées tant que la clé de signature ne change pas).
 
