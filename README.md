@@ -140,3 +140,4 @@ Modèle de menace, mesures et résultats de l'audit : [docs/securite.md](docs/se
 - [0011 — Vidéo, talk-back, veilleuse, berceuses](docs/adr/0011-fonctions-v1.md)
 - [0012 — Un seul conteneur sur le NAS](docs/adr/0012-serveur-tout-en-un.md)
 - [0013 — Interface d'administration du NAS](docs/adr/0013-administration-nas.md)
+- [0014 — Seuil adaptatif, indicateur de bruit, anti-écho et écran du téléphone bébé](docs/adr/0014-detection-adaptative-echo-veille.md)

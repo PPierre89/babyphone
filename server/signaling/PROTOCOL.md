@@ -33,7 +33,8 @@ Identifiants (famille, appareil) : 8 à 64 caractères parmi `A-Z a-z 0-9 _ -`. 
 | `hangup` | parent → bébé | Fin de la session audio/vidéo ; la liaison (veille) reste ouverte. |
 | `status` | bébé → parents | À la connexion, toutes les 30 s et à chaque changement : `battery`, `charging`, `listeners`, `lullaby`, `lullabyEndsAtMillis`, `nightLight`, `screenVisible`, `detectionPaused`, `sensitivity`, `camera`. |
 | `alert` | bébé → parents | `{"kind": "cry" \| "noise", "levelDbfs", "at"}` (millisecondes Unix). |
-| `command` | parent → bébé | `{"action": "lullaby", "scape", "minutes", "volume"}`, `{"action": "nightlight", "on", "color", "brightness"}` ou `{"action": "sensitivity", "level"}`. Le bébé valide et borne chaque valeur. |
+| `command` | parent → bébé | `{"action": "lullaby", "scape", "minutes", "volume"}`, `{"action": "nightlight", "on", "color", "brightness"}`, `{"action": "sensitivity", "level"}`, `{"action": "talk", "on"}` (le parent parle : le bébé n'ouvre son haut-parleur que pendant ce temps) ou `{"action": "levels", "on"}` (le parent affiche l'indicateur de bruit). Le bébé valide et borne chaque valeur. |
+| `level` | bébé → parent | `{"db", "threshold"}` : niveau sonore de la chambre (dBFS) et seuil d'alerte, toutes les 400 ms, seulement vers les parents qui ont demandé `levels`. |
 
 Négociation : le parent envoie `offer` — audio en réception + émission (le micro du parent ne s'ouvre que pendant « Parler »), vidéo en réception s'il la demande. Le bébé répond avec son micro, et sa caméra si l'offre contient une ligne vidéo. Changer d'avis (activer la vidéo) = `hangup` puis nouvelle offre.
 

@@ -36,8 +36,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.material3.Button
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import fr.penpenic.babyphone.core.data.BackgroundAccess
 import fr.penpenic.babyphone.core.data.ListenMode
+import fr.penpenic.babyphone.core.ui.LevelMeter
+import fr.penpenic.babyphone.core.ui.SoundLevel
 import fr.penpenic.babyphone.core.media.Soundscape
 import fr.penpenic.babyphone.core.network.AlertPayload
 import fr.penpenic.babyphone.core.network.CommandPayload
@@ -61,14 +66,23 @@ internal fun ListeningDashboard(snapshot: ListenSnapshot) {
             now = System.currentTimeMillis()
         }
     }
+    var unrestricted by remember { mutableStateOf(true) }
+    LifecycleResumeEffect(Unit) {
+        ParentListenState.setDashboardVisible(true)
+        unrestricted = BackgroundAccess.isUnrestricted(context)
+        onPauseOrDispose { ParentListenState.setDashboardVisible(false) }
+    }
 
-    StatusCard(snapshot)
+    StatusCard(snapshot, now)
+
+    val connected = snapshot.status == ListenStatus.LISTENING || snapshot.status == ListenStatus.WATCHING
+    if (connected) NoiseCard(now)
+    if (!unrestricted) BackgroundCard()
 
     val video = snapshot.video
     val egl = ParentListenState.eglBase
     if (video != null && egl != null) BabyVideo(video, egl)
 
-    val connected = snapshot.status == ListenStatus.LISTENING || snapshot.status == ListenStatus.WATCHING
     if (connected) {
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -79,7 +93,10 @@ internal fun ListeningDashboard(snapshot: ListenSnapshot) {
                 if (snapshot.videoRequested && snapshot.baby?.camera == false && snapshot.video == null) {
                     Text(stringResource(R.string.parent_video_waiting), style = MaterialTheme.typography.bodySmall)
                 }
-                if (snapshot.status == ListenStatus.LISTENING) TalkButton(snapshot.talking)
+                if (snapshot.status == ListenStatus.LISTENING) {
+                    TalkButton(snapshot.talking)
+                    Text(stringResource(R.string.parent_talk_hint), style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
         BabyControls(snapshot)
@@ -89,8 +106,48 @@ internal fun ListeningDashboard(snapshot: ListenSnapshot) {
     OutlinedButton(onClick = { ParentListenService.stop(context) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.parent_stop)) }
 }
 
+/** Indicateur de bruit de la chambre, en direct, même sans écouter le son. */
 @Composable
-private fun StatusCard(snapshot: ListenSnapshot) {
+private fun NoiseCard(now: Long) {
+    val level by ParentListenState.level.collectAsStateWithLifecycle()
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.parent_noise_title), style = MaterialTheme.typography.titleMedium)
+            if (level.isStale(now)) {
+                Text(stringResource(R.string.parent_noise_waiting), style = MaterialTheme.typography.bodySmall)
+            } else {
+                LevelMeter(level, stringResource(R.string.parent_noise_title))
+                Text(
+                    stringResource(
+                        when (level.loudness) {
+                            SoundLevel.Loudness.QUIET -> R.string.parent_noise_quiet
+                            SoundLevel.Loudness.SOFT -> R.string.parent_noise_soft
+                            SoundLevel.Loudness.NOISE -> R.string.parent_noise_noise
+                            SoundLevel.Loudness.LOUD -> R.string.parent_noise_loud
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(stringResource(R.string.parent_noise_legend), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackgroundCard() {
+    val context = LocalContext.current
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.parent_background_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.parent_background_text), style = MaterialTheme.typography.bodySmall)
+            Button(onClick = { BackgroundAccess.request(context) }) { Text(stringResource(R.string.parent_background_button)) }
+        }
+    }
+}
+
+@Composable
+private fun StatusCard(snapshot: ListenSnapshot, now: Long) {
     val statusText = when (snapshot.status) {
         ListenStatus.CONNECTING -> stringResource(R.string.parent_status_connecting)
         ListenStatus.WATCHING -> stringResource(R.string.parent_status_watching)
@@ -100,19 +157,22 @@ private fun StatusCard(snapshot: ListenSnapshot) {
         ListenStatus.IDLE -> ""
     }
     val alarming = snapshot.status == ListenStatus.UNREACHABLE
-    val crying = snapshot.lastAlert?.let { it.kind == AlertPayload.KIND_CRY && System.currentTimeMillis() - it.at < 60_000 } == true
+    val recent = snapshot.lastAlert?.takeIf { now - it.at < 60_000 }
+    val crying = recent?.kind == AlertPayload.KIND_CRY
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = when {
             alarming -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-            crying -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
+            recent != null -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
             else -> CardDefaults.cardColors()
         },
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(snapshot.babyName.orEmpty(), style = MaterialTheme.typography.bodyMedium)
             Text(statusText, style = MaterialTheme.typography.headlineSmall)
-            if (crying) Text(stringResource(R.string.parent_crying_now), style = MaterialTheme.typography.titleMedium)
+            if (recent != null) {
+                Text(stringResource(if (crying) R.string.parent_crying_now else R.string.parent_noise_now), style = MaterialTheme.typography.titleMedium)
+            }
             snapshot.transport?.let { transport ->
                 Text(
                     when {

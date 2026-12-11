@@ -16,22 +16,26 @@ data class Detection(val kind: SoundKind, val levelDbfs: Double, val cryRatio: D
 /**
  * Détection en deux étages, sans réseau ni modèle à télécharger :
  *
- * 1. **Niveau** : fenêtres de 40 ms ; on ne va plus loin que si au moins [loudFraction] des
- *    fenêtres des [historyMs] dernières millisecondes dépassent [thresholdDbfs]. Les inspirations
- *    entre deux cris ne remettent donc pas le compteur à zéro.
+ * 1. **Niveau, relatif au bruit de fond** : fenêtres de 40 ms. Le bruit de fond est le 20e centile
+ *    des niveaux de la dernière minute ; une fenêtre est « bruyante » si elle le dépasse de [marginDb]
+ *    (12 dB par défaut). Un seuil relatif marche quel que soit le micro du téléphone, alors qu'un
+ *    seuil fixe en dBFS dépend trop de son gain. Le seuil reste entre [MIN_THRESHOLD] et [MAX_THRESHOLD].
+ *    On continue si au moins [loudFraction] des fenêtres des [historyMs] dernières millisecondes
+ *    sont bruyantes : les inspirations entre deux cris ne remettent pas le compteur à zéro.
  * 2. **Hauteur** : sur les fenêtres bruyantes, autocorrélation normalisée pour trouver la fréquence
- *    fondamentale. Les pleurs d'un nourrisson sont fortement voisés entre 250 et 750 Hz (un adulte
+ *    fondamentale. Les pleurs d'un nourrisson sont nettement voisés entre 250 et 900 Hz (un adulte
  *    parle plutôt entre 85 et 255 Hz, un choc ou un souffle n'a pas de hauteur nette).
  *
  * Le calcul de hauteur n'a lieu que sur les fenêtres bruyantes : quasiment rien la nuit au calme.
  * Pas de dépendance Android : testable sur la JVM. Appels depuis un seul fil, ou synchronisés.
  */
 class SoundDetector(
-    @Volatile var thresholdDbfs: Double = -36.0,
+    @Volatile var marginDb: Double = 12.0,
     private val historyMs: Int = 3_000,
-    private val loudFraction: Double = 0.5,
-    private val cryFraction: Double = 0.4,
+    private val loudFraction: Double = 0.35,
+    private val cryFraction: Double = 0.3,
     private val cooldownMs: Long = 30_000,
+    floorWindowMs: Int = 60_000,
 ) {
     private val windows = ArrayDeque<Pair<Boolean, Boolean>>() // (bruyante, voisée dans la bande des pleurs)
     private var buffer = DoubleArray(0)
@@ -39,9 +43,24 @@ class SoundDetector(
     private var rate = 0
     private var msSinceTrigger = Long.MAX_VALUE / 2
 
-    /** Mis en pause (berceuse en cours, par exemple) : rien n'est analysé. */
+    // Bruit de fond : histogramme des niveaux (1 dB par case) sur une fenêtre glissante.
+    private val ring = IntArray(floorWindowMs / WINDOW_MS)
+    private var ringPos = 0
+    private var ringCount = 0
+    private val histogram = IntArray(HISTOGRAM_BINS)
+
+    /** Mis en pause (berceuse, parent qui parle) : rien n'est analysé. */
     @Volatile
     var paused: Boolean = false
+
+    /** Bruit de fond estimé (dBFS), pour l'affichage. */
+    @Volatile
+    var noiseFloorDbfs: Double = MIN_THRESHOLD - 12
+        private set
+
+    /** Seuil courant (dBFS) au-delà duquel une fenêtre compte comme bruyante. */
+    val thresholdDbfs: Double
+        get() = (noiseFloorDbfs + marginDb).coerceIn(MIN_THRESHOLD, MAX_THRESHOLD)
 
     /**
      * Analyse une trame PCM 16 bits mono, de n'importe quelle durée et fréquence d'échantillonnage
@@ -69,6 +88,7 @@ class SoundDetector(
         return result
     }
 
+    /** Oublie l'historique récent (fin de berceuse) ; le bruit de fond appris est conservé. */
     @Synchronized
     fun reset() {
         windows.clear()
@@ -86,6 +106,9 @@ class SoundDetector(
     private fun onWindow(): Detection? {
         msSinceTrigger += WINDOW_MS
         val level = dbfs(buffer)
+        learnFloor(level)
+        if (ringCount < WARM_UP_WINDOWS) return null
+
         val loud = level >= thresholdDbfs
         val cry = loud && isCryPitch(buffer, rate)
         windows.addLast(loud to cry)
@@ -101,12 +124,38 @@ class SoundDetector(
         return Detection(if (cryRatio >= cryFraction) SoundKind.CRY else SoundKind.NOISE, level, cryRatio)
     }
 
+    /** 20e centile des niveaux de la fenêtre glissante : peu sensible aux pleurs eux-mêmes (entrecoupés de silences). */
+    private fun learnFloor(level: Double) {
+        val bin = (level + 120).toInt().coerceIn(0, HISTOGRAM_BINS - 1)
+        if (ringCount == ring.size) histogram[ring[ringPos]]-- else ringCount++
+        ring[ringPos] = bin
+        histogram[bin]++
+        ringPos = (ringPos + 1) % ring.size
+        val target = maxOf(1, ringCount / 5)
+        var seen = 0
+        for (b in histogram.indices) {
+            seen += histogram[b]
+            if (seen >= target) {
+                noiseFloorDbfs = b - 120.0
+                return
+            }
+        }
+    }
+
     companion object {
+        /** Seuil jamais plus bas : évite de déclencher sur le souffle du micro dans une pièce très calme. */
+        const val MIN_THRESHOLD = -62.0
+
+        /** Seuil jamais plus haut : un son très fort déclenche même dans une pièce bruyante. */
+        const val MAX_THRESHOLD = -18.0
+
         private const val TARGET_RATE = 16_000
         private const val WINDOW_MS = 40
+        private const val WARM_UP_WINDOWS = 25 // 1 s pour une première estimation du bruit de fond
+        private const val HISTOGRAM_BINS = 121 // -120 à 0 dBFS
         private const val MIN_F0 = 250.0
-        private const val MAX_F0 = 750.0
-        private const val MIN_CLARITY = 0.6
+        private const val MAX_F0 = 900.0
+        private const val MIN_CLARITY = 0.5
 
         fun dbfs(window: DoubleArray): Double {
             var sum = 0.0
@@ -120,7 +169,7 @@ class SoundDetector(
          * on retient le plus petit décalage dont la corrélation atteint 90 % du maximum.
          * @return la fréquence en Hz, ou `null` si le son n'est pas assez périodique.
          */
-        fun fundamentalHz(window: DoubleArray, sampleRate: Int, minHz: Double = 60.0, maxHz: Double = 1_000.0): Double? {
+        fun fundamentalHz(window: DoubleArray, sampleRate: Int, minHz: Double = 60.0, maxHz: Double = 1_100.0): Double? {
             val minLag = maxOf(2, (sampleRate / maxHz).toInt())
             val maxLag = minOf(window.size / 2, (sampleRate / minHz).toInt())
             if (maxLag <= minLag) return null

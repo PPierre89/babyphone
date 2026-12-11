@@ -50,8 +50,23 @@ data class CommandPayload(
         const val LULLABY = "lullaby"
         const val NIGHT_LIGHT = "nightlight"
         const val SENSITIVITY = "sensitivity"
+
+        /** Le parent parle (`on = true`) ou a fini : le téléphone bébé ne joue le son reçu que pendant ce temps. */
+        const val TALK = "talk"
+
+        /** Le parent affiche (`on = true`) ou quitte l'indicateur de bruit : le bébé envoie son niveau tant qu'il est affiché. */
+        const val LEVELS = "levels"
     }
 }
+
+/**
+ * Niveau sonore de la chambre (dBFS), envoyé deux fois par seconde aux parents, en écoute comme en veille :
+ * de quoi afficher un indicateur de bruit sans transmettre le son.
+ *
+ * @param threshold seuil de détection courant (bruit de fond + sensibilité).
+ */
+@Serializable
+data class LevelPayload(val db: Double, val threshold: Double)
 
 private val payloadJson = Json {
     ignoreUnknownKeys = true
@@ -67,4 +82,5 @@ fun <T> SignalingMessage.decodePayload(serializer: KSerializer<T>): T? =
 
 fun BabyStatus.toMessage() = SignalingMessage(type = SignalingMessage.STATUS, payload = encodePayload(BabyStatus.serializer(), this))
 fun AlertPayload.toMessage() = SignalingMessage(type = SignalingMessage.ALERT, payload = encodePayload(AlertPayload.serializer(), this))
+fun LevelPayload.toMessage() = SignalingMessage(type = SignalingMessage.LEVEL, payload = encodePayload(LevelPayload.serializer(), this))
 fun CommandPayload.toMessage() = SignalingMessage(type = SignalingMessage.COMMAND, payload = encodePayload(CommandPayload.serializer(), this))

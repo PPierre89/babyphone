@@ -10,7 +10,14 @@
     <string name="baby_start">Démarrer la surveillance</string>
     <string name="baby_stop">Arrêter</string>
     <string name="baby_monitoring">Surveillance active</string>
-    <string name="baby_level">Niveau sonore : %1$d dBFS</string>
+    <string name="baby_level">Niveau : %1$d dB · seuil d\'alerte : %2$d dB (s\'adapte au bruit de fond)</string>
+    <string name="baby_level_description">Indicateur de bruit de la chambre</string>
+    <string name="baby_parent_talking">Un parent vous parle</string>
+    <string name="baby_dimmed">Surveillance active · touchez l\'écran pour afficher les commandes</string>
+    <string name="baby_screen_on_hint">L\'écran reste allumé, puis s\'assombrit au bout de 30 secondes.</string>
+    <string name="baby_background_title">Empêcher la mise en veille</string>
+    <string name="baby_background_text">Ce téléphone peut couper la surveillance quand l\'écran s\'éteint. Autorisez l\'activité en arrière-plan pour qu\'elle tienne toute la nuit.</string>
+    <string name="baby_background_button">Autoriser</string>
     <string name="baby_last_cry">Pleurs détectés à %1$s</string>
     <string name="baby_last_noise">Bruit détecté à %1$s</string>
     <string name="baby_no_trigger">Rien détecté pour l\'instant</string>

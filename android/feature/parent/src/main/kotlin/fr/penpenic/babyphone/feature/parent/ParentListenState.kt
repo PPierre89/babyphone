@@ -4,7 +4,9 @@ import fr.penpenic.babyphone.core.data.ListenMode
 import fr.penpenic.babyphone.core.network.AlertPayload
 import fr.penpenic.babyphone.core.network.BabyStatus
 import fr.penpenic.babyphone.core.network.CommandPayload
+import fr.penpenic.babyphone.core.network.LevelPayload
 import fr.penpenic.babyphone.core.network.Transport
+import fr.penpenic.babyphone.core.ui.SoundLevel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -72,13 +74,33 @@ object ParentListenState {
     var eglBase: EglBase? = null
         internal set
 
+    /** Niveau sonore de la chambre, à part : il change plusieurs fois par seconde. */
+    private val _level = MutableStateFlow(SoundLevel())
+    val level: StateFlow<SoundLevel> = _level.asStateFlow()
+
+    /** L'écran d'écoute est affiché : le téléphone bébé n'envoie son niveau que dans ce cas (batterie). */
+    private val _levelsWanted = MutableStateFlow(false)
+    val levelsWanted: StateFlow<Boolean> = _levelsWanted.asStateFlow()
+
     fun request(request: ParentRequest) {
         _requests.tryEmit(request)
     }
 
+    fun setDashboardVisible(visible: Boolean) {
+        _levelsWanted.value = visible
+    }
+
     internal fun update(transform: (ListenSnapshot) -> ListenSnapshot) = _snapshot.update(transform)
+
+    internal fun onLevel(level: LevelPayload, nowMillis: Long = System.currentTimeMillis()) =
+        _level.update { it.plus(level.db.coerceIn(SoundLevel.SILENCE, 0.0), level.threshold.coerceIn(SoundLevel.SILENCE, 0.0), nowMillis) }
+
+    internal fun clearLevel() {
+        _level.value = SoundLevel()
+    }
 
     internal fun reset() {
         _snapshot.value = ListenSnapshot()
+        _level.value = SoundLevel()
     }
 }

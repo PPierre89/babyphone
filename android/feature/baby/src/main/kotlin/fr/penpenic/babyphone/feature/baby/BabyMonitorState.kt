@@ -2,6 +2,7 @@ package fr.penpenic.babyphone.feature.baby
 
 import fr.penpenic.babyphone.core.detection.SoundKind
 import fr.penpenic.babyphone.core.media.Soundscape
+import fr.penpenic.babyphone.core.ui.SoundLevel
 import fr.penpenic.babyphone.feature.pairing.PairingPayload
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,7 +30,6 @@ enum class RemoteStatus { DISABLED, CONNECTING, ONLINE, OFFLINE, REFUSED }
 
 data class BabySnapshot(
     val running: Boolean = false,
-    val levelDbfs: Double = -120.0,
     val lastDetectionAtMillis: Long? = null,
     val lastDetectionKind: SoundKind? = null,
     val localListeners: Int = 0,
@@ -46,6 +46,8 @@ data class BabySnapshot(
     val remote: RemoteStatus = RemoteStatus.DISABLED,
     val remoteDetail: String? = null,
     val cameraOn: Boolean = false,
+    /** Un parent parle (bouton « Parler ») : seul moment où ce téléphone joue du son reçu. */
+    val parentTalking: Boolean = false,
 )
 
 /** État de la surveillance, partagé entre le service et l'écran (même processus). */
@@ -57,7 +59,13 @@ object BabyMonitorState {
     private val _screenVisible = MutableStateFlow(false)
     val screenVisible: StateFlow<Boolean> = _screenVisible.asStateFlow()
 
+    /** Niveau sonore, à part : il change plusieurs fois par seconde. */
+    private val _level = MutableStateFlow(SoundLevel())
+    val level: StateFlow<SoundLevel> = _level.asStateFlow()
+
     internal fun update(transform: (BabySnapshot) -> BabySnapshot) = _snapshot.update(transform)
+
+    internal fun onLevel(db: Double, thresholdDbfs: Double, nowMillis: Long) = _level.update { it.plus(db, thresholdDbfs, nowMillis) }
 
     fun setScreenVisible(visible: Boolean) {
         _screenVisible.value = visible
@@ -68,5 +76,6 @@ object BabyMonitorState {
 
     internal fun reset() {
         _snapshot.value = BabySnapshot()
+        _level.value = SoundLevel()
     }
 }
