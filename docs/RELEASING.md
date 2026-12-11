@@ -55,7 +55,7 @@ Android n'accepte une mise à jour que si elle est signée avec la même clé qu
    | `BABYPHONE_KEY_ALIAS` | `babyphone` |
    | `BABYPHONE_KEY_PASSWORD` | mot de passe de la clé (le même que celui du fichier) |
 
-4. Publier une version (**Run workflow** → `patch`) pour obtenir un premier APK signé.
+4. Obtenir l'APK de la dernière version : **Actions** → **Release** → **Run workflow** → `auto`. Si aucune PR n'a été fusionnée depuis, la release existante est complétée avec l'APK ; sinon, une nouvelle version est publiée.
 5. Supprimer les copies de travail de la clé (téléchargements, bureau). Elle ne doit jamais être commitée (`.gitignore` bloque les `.jks`).
 
 ## Annuler une version ratée

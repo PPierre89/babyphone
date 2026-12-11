@@ -69,10 +69,11 @@ jobs:
             echo "::error::On ne publie que depuis main"
             exit 1
           fi
-          already=$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
+          # Relance sur un commit déjà publié (après avoir configuré la clé, ou après un échec) : on complète la même version.
+          already=$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
           if [ -n "$already" ]; then
-            echo "::notice::Ce commit est déjà publié en $already"
-            echo "release=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Ce commit est déjà publié en $already : la release est complétée"
+            { echo "release=true"; echo "version=${already#v}"; echo "tag=$already"; echo "prerelease=false"; } >> "$GITHUB_OUTPUT"
             exit 0
           fi
           scripts/next-version.sh "$BUMP" | tee next.txt
