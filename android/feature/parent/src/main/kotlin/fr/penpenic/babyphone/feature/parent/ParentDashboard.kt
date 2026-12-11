@@ -325,6 +325,6 @@ private fun BabyVideo(track: VideoTrack, eglBase: EglBase) {
     DisposableEffect(track, renderer) {
         val sink = renderer
         sink?.let { track.addSink(it) }
-        onDispose { sink?.let { runCatching { track.removeSink(it) } } }
+        onDispose { sink?.let { val _ = runCatching { track.removeSink(it) } } }
     }
 }

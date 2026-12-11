@@ -87,7 +87,7 @@ class LanConnection internal constructor(
     override fun close() {
         if (!closing.compareAndSet(false, true)) return
         _closed.value = true
-        runCatching { socket.close() }
+        val _ = runCatching { socket.close() }
         inbox.close()
         jobs.forEach { it.cancel() }
     }

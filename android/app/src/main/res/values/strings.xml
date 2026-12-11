@@ -9,4 +9,5 @@
     <string name="role_change">Changer de rôle</string>
     <string name="role_change_confirm">La surveillance ou l\'écoute en cours sera arrêtée. Les appairages sont conservés.</string>
     <string name="role_cancel">Annuler</string>
+    <string name="app_version">Version %1$s</string>
 </resources>

@@ -659,7 +659,7 @@ class BabyMonitorService : LifecycleService() {
                 analyse(if (read == frame.size) frame else frame.copyOf(read), LOCAL_SAMPLE_RATE)
             }
         } finally {
-            runCatching { record.stop() }
+            val _ = runCatching { record.stop() }
             record.release()
         }
     }

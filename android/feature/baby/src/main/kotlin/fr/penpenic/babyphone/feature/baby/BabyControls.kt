@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -51,7 +52,8 @@ internal fun NightLightControls(state: BabySnapshot) {
             }
         }
         Text(stringResource(R.string.baby_brightness), style = MaterialTheme.typography.bodySmall)
-        Slider(value = brightness, onValueChange = { brightness = it }, valueRange = 0.02f..1f)
+        val brightnessSlider = rememberSliderState(brightness, 0, 0.02f..1f)
+        Slider(state = brightnessSlider, onValueChange = { brightnessSlider.value = it; brightness = it })
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(onClick = { BabyMonitorService.nightLight(context, true, color, brightness.toDouble()) }) { Text(stringResource(R.string.baby_turn_on)) }
             if (state.nightLight != null) {
@@ -87,7 +89,8 @@ internal fun LullabyControls(state: BabySnapshot) {
             }
         }
         Text(stringResource(R.string.baby_volume), style = MaterialTheme.typography.bodySmall)
-        Slider(value = volume, onValueChange = { volume = it }, valueRange = 0.05f..1f)
+        val volumeSlider = rememberSliderState(volume, 0, 0.05f..1f)
+        Slider(state = volumeSlider, onValueChange = { volumeSlider.value = it; volume = it })
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(onClick = { BabyMonitorService.lullaby(context, scape, minutes, volume.toDouble()) }) { Text(stringResource(R.string.baby_play)) }
             if (state.lullaby != null) {

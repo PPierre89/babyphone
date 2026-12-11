@@ -11,6 +11,9 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -26,7 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.penpenic.babyphone.core.crypto.SignatureVerifier
@@ -113,7 +115,8 @@ private fun RemoteSettings(cfg: LocalConfig, state: BabySnapshot, edit: ((LocalC
         Text(stringResource(R.string.baby_remote_help), style = MaterialTheme.typography.bodySmall)
         // On accepte « monbebe.duckdns.org » aussi bien que « wss://… » ou « https://… ».
         var address by remember(cfg.serverUrl) { mutableStateOf(cfg.serverUrl?.removePrefix("wss://").orEmpty()) }
-        var token by remember { mutableStateOf("") }
+        val tokenField = rememberTextFieldState()
+        val token = tokenField.text.toString().trim()
         var scanning by remember { mutableStateOf(false) }
         var scanError by remember { mutableStateOf(false) }
         val url = normalizeServerAddress(address)
@@ -153,12 +156,9 @@ private fun RemoteSettings(cfg: LocalConfig, state: BabySnapshot, edit: ((LocalC
             modifier = Modifier.fillMaxWidth(),
         )
         if (!cfg.remoteEnrolled) {
-            OutlinedTextField(
-                value = token,
-                onValueChange = { token = it.trim() },
+            OutlinedSecureTextField(
+                state = tokenField,
                 label = { Text(stringResource(R.string.baby_remote_token)) },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -175,7 +175,7 @@ private fun RemoteSettings(cfg: LocalConfig, state: BabySnapshot, edit: ((LocalC
                             remoteEnrolled = c.remoteEnrolled && !changed,
                         )
                     }
-                    token = ""
+                    tokenField.clearText()
                 },
             ) { Text(stringResource(R.string.baby_save)) }
             if (cfg.serverUrl != null) {

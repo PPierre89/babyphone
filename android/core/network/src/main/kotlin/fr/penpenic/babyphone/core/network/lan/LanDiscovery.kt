@@ -35,7 +35,7 @@ class LanDiscovery(context: Context) {
             override fun onUnregistrationFailed(info: NsdServiceInfo, errorCode: Int) = Unit
         }
         nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
-        return Registration { runCatching { nsd.unregisterService(listener) } }
+        return Registration { val _ = runCatching { nsd.unregisterService(listener) } }
     }
 
     /** Liste à jour des téléphones bébé visibles, tant que le flux est collecté. */
@@ -69,7 +69,7 @@ class LanDiscovery(context: Context) {
         }
         nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
         awaitClose {
-            runCatching { nsd.stopServiceDiscovery(listener) }
+            val _ = runCatching { nsd.stopServiceDiscovery(listener) }
             executor.shutdown()
         }
     }
@@ -81,7 +81,7 @@ class LanDiscovery(context: Context) {
                 override fun onServiceUpdated(resolved: NsdServiceInfo) {
                     val host = resolved.hostAddresses.firstOrNull { isPrivateLanAddress(it) } ?: return
                     onResolved(BabyEndpoint(resolved.serviceName, host.hostAddress.orEmpty(), resolved.port, resolved.deviceId()))
-                    runCatching { nsd.unregisterServiceInfoCallback(this) }
+                    val _ = runCatching { nsd.unregisterServiceInfoCallback(this) }
                 }
                 override fun onServiceLost() = Unit
                 override fun onServiceInfoCallbackUnregistered() = Unit

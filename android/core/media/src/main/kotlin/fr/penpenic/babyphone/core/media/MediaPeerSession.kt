@@ -64,7 +64,7 @@ class MediaPeerSession(
     private val peer: PeerConnection = engine.createPeerConnection(
         object : PeerConnection.Observer {
             override fun onIceCandidate(candidate: IceCandidate) {
-                send(SignalingMessage(type = SignalingMessage.ICE, payload = candidate.toJson()))
+                val _ = send(SignalingMessage(type = SignalingMessage.ICE, payload = candidate.toJson()))
             }
 
             override fun onConnectionChange(newState: PeerConnection.PeerConnectionState) {
@@ -116,7 +116,7 @@ class MediaPeerSession(
         }
         val offer = peer.awaitCreate(offer = true)
         peer.awaitSetLocal(offer)
-        send(SignalingMessage(type = SignalingMessage.OFFER, payload = offer.toJson()))
+        val _ = send(SignalingMessage(type = SignalingMessage.OFFER, payload = offer.toJson()))
     }
 
     /**
@@ -137,7 +137,7 @@ class MediaPeerSession(
         if (offer.description.contains("m=video")) camera()?.let { peer.addTrack(it, listOf(STREAM_ID)) }
         val answer = peer.awaitCreate(offer = false)
         peer.awaitSetLocal(answer)
-        send(SignalingMessage(type = SignalingMessage.ANSWER, payload = answer.toJson()))
+        val _ = send(SignalingMessage(type = SignalingMessage.ANSWER, payload = answer.toJson()))
     }
 
     /** Côté parent : applique la réponse du bébé. */
