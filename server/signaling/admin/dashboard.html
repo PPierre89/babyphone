@@ -1,0 +1,108 @@
+{{define "head"}}<meta http-equiv="refresh" content="30">{{end}}
+{{define "content"}}
+{{with .Msg}}<p class="alert ok">{{.}}</p>{{end}}
+{{if .Initial}}<p class="alert warn">Mot de passe initial toujours en place : <a href="/password">changez-le</a>.</p>{{end}}
+
+<div class="grid">
+  <section class="card">
+    <h2>Serveur</h2>
+    <dl>
+      <dt>Version</dt><dd>{{.Version}}</dd>
+      <dt>En marche depuis</dt><dd>{{.Uptime}}</dd>
+      <dt>Téléphones connectés</dt><dd>{{.Connections}}</dd>
+      {{if .Domain}}
+      <dt>Domaine</dt><dd>{{.Domain}}</dd>
+      <dt>Certificat HTTPS</dt>
+      <dd>{{if .CertExpiry.IsZero}}<span class="bad">pas encore obtenu</span>{{else}}<span class="{{if .CertOK}}good{{else}}bad{{end}}">valide jusqu'au {{when .CertExpiry}}</span>{{end}}</dd>
+      <dt>Adresse publique</dt>
+      <dd>{{if .PublicIP}}{{.PublicIP}}{{else}}<span class="bad">inconnue</span>{{end}}
+        {{with .PublicSource}}<small>({{.}}, vérifiée {{when $.PublicChecked}})</small>{{end}}
+        {{with .PublicErr}}<br><span class="bad">{{.}}</span>{{end}}</dd>
+      {{else}}
+      <dt>Domaine</dt><dd><span class="bad">aucun</span> <small>(variable DOMAIN)</small></dd>
+      {{end}}
+      {{with .Relay}}
+      <dt>Relais 4G</dt><dd>{{.Active}} relais ouverts sur {{.Max}} <small>(UDP {{.Port}} et {{.Ports}})</small></dd>
+      {{else}}
+      <dt>Relais 4G</dt><dd><span class="muted">désactivé</span></dd>
+      {{end}}
+    </dl>
+  </section>
+
+  <section class="card">
+    <h2>Enrôlement</h2>
+    <p>Le code permet à un <strong>téléphone bébé</strong> de créer sa famille sur ce NAS. Les parents n'en ont pas besoin : ils sont appairés par le téléphone bébé.</p>
+    <p>État : {{if .Open}}<span class="good">ouvert</span>{{else}}<span class="muted">fermé</span>{{end}}</p>
+    {{if .Open}}
+    <details>
+      <summary>Afficher le code et le QR code</summary>
+      <p class="code">{{.Code}}</p>
+      {{if .Domain}}
+      <img class="qr" src="/enrollment.png" alt="QR code d'enrôlement" width="222" height="222">
+      <p class="hint">Téléphone bébé : Réglages → Accès à distance → <em>Scanner le QR code du NAS</em>.</p>
+      {{end}}
+    </details>
+    {{end}}
+    <div class="actions">
+      {{if not .Fixed}}
+      <form method="post" action="/enrollment"><input type="hidden" name="csrf" value="{{.CSRF}}"><button name="action" value="code">Nouveau code</button></form>
+      {{end}}
+      <form method="post" action="/enrollment"><input type="hidden" name="csrf" value="{{.CSRF}}">
+        {{if .Open}}<button name="action" value="close">Fermer l'enrôlement</button>{{else}}<button name="action" value="open" class="primary">Ouvrir l'enrôlement</button>{{end}}
+      </form>
+    </div>
+    {{if .Fixed}}<p class="hint">Code imposé par la variable <code>ENROLLMENT_TOKEN</code>.</p>{{end}}
+  </section>
+</div>
+
+<section class="card">
+  <h2>Familles</h2>
+  {{if not .Families}}<p class="muted">Aucune famille pour l'instant : saisissez le code d'enrôlement sur le téléphone bébé.</p>{{end}}
+  {{range .Families}}
+  {{$family := .ID}}
+  <article class="family">
+    <h3>{{.Title}} <small>{{.Online}} connecté(s) · famille {{short .ID}}</small></h3>
+    <table>
+      <thead><tr><th>Appareil</th><th>Rôle</th><th>État</th><th class="right">Actions</th></tr></thead>
+      <tbody>
+      {{range .Devices}}
+      <tr>
+        <td>{{if .Name}}{{.Name}}{{else}}<span class="muted">sans nom</span>{{end}} <small class="muted">{{short .ID}}</small></td>
+        <td>{{if .Owner}}Téléphone bébé{{else}}Parent{{end}}</td>
+        <td>{{if .Blocked}}<span class="bad">bloqué</span>{{else if .Online}}<span class="good">● connecté</span> <small>depuis {{when .Since}}</small>{{else}}<span class="muted">○ hors ligne</span>{{end}}</td>
+        <td class="right">
+          {{if .Online}}
+          <form method="post" action="/device" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="family" value="{{$family}}"><input type="hidden" name="device" value="{{.ID}}"><button name="action" value="disconnect">Déconnecter</button></form>
+          {{end}}
+          <form method="post" action="/device" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="family" value="{{$family}}"><input type="hidden" name="device" value="{{.ID}}">
+            {{if .Blocked}}<button name="action" value="unblock">Débloquer</button>{{else}}<button name="action" value="block" class="danger">Bloquer</button>{{end}}
+          </form>
+        </td>
+      </tr>
+      {{end}}
+      </tbody>
+    </table>
+    <details class="delete">
+      <summary>Supprimer cette famille</summary>
+      <form method="post" action="/family/delete">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="family" value="{{.ID}}">
+        <label class="check"><input type="checkbox" name="confirm" required> Tous ses téléphones sont déconnectés ; le téléphone bébé devra ressaisir le code d'enrôlement.</label>
+        <button class="danger">Supprimer</button>
+      </form>
+    </details>
+  </article>
+  {{end}}
+</section>
+
+<section class="card">
+  <h2>Journal <small>(depuis le dernier démarrage)</small></h2>
+  {{if not .Events}}<p class="muted">Rien pour l'instant.</p>{{else}}
+  <table class="log">
+    <thead><tr><th>Heure</th><th>Événement</th><th>Famille</th><th>Appareil</th><th>Détail</th></tr></thead>
+    <tbody>
+    {{range .Events}}<tr><td>{{when .At}}</td><td>{{.Kind}}</td><td>{{.Family}}</td><td>{{.Device}}</td><td>{{.Detail}}</td></tr>{{end}}
+    </tbody>
+  </table>
+  {{end}}
+</section>
+{{end}}

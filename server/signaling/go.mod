@@ -10,6 +10,7 @@ require (
 	github.com/pion/turn/v4 v4.1.4
 	golang.org/x/crypto v0.61.0
 	golang.org/x/time v0.16.0
+	rsc.io/qr v0.2.0
 )
 
 require (

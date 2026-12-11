@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
 	"io"
 	"log/slog"
 	"net"
@@ -10,6 +12,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -63,7 +66,30 @@ func warmCertificate(ctx context.Context, cfg Config, manager *autocert.Manager,
 }
 
 // publicAddress est l'adresse IPv4 publique de la box, annoncée par le relais TURN. Elle peut changer (DNS dynamique).
-type publicAddress struct{ ip atomic.Pointer[net.IP] }
+type publicAddress struct {
+	ip atomic.Pointer[net.IP]
+
+	mu        sync.Mutex
+	source    string // "fixée", "DuckDNS" ou "DNS"
+	checkedAt time.Time
+	lastErr   string
+}
+
+// status renvoie, pour l'administration, l'origine de l'adresse, la date de la dernière vérification et l'erreur éventuelle.
+func (p *publicAddress) status() (source string, checkedAt time.Time, lastErr string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.source, p.checkedAt, p.lastErr
+}
+
+func (p *publicAddress) record(source string, err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.source, p.checkedAt, p.lastErr = source, time.Now(), ""
+	if err != nil {
+		p.lastErr = err.Error()
+	}
+}
 
 func (p *publicAddress) get() net.IP {
 	if v := p.ip.Load(); v != nil {
@@ -79,6 +105,7 @@ func (p *publicAddress) set(ip net.IP) { p.ip.Store(&ip) }
 func watchPublicAddress(ctx context.Context, cfg Config, public *publicAddress, log *slog.Logger) {
 	if cfg.PublicIP != "" {
 		public.set(net.ParseIP(cfg.PublicIP).To4())
+		public.record("fixée", nil)
 		return
 	}
 	client := &http.Client{Timeout: 15 * time.Second}
@@ -86,11 +113,14 @@ func watchPublicAddress(ctx context.Context, cfg Config, public *publicAddress, 
 	for {
 		var ip net.IP
 		var err error
+		source := "DNS"
 		if cfg.DuckDNSToken != "" {
+			source = "DuckDNS"
 			ip, err = updateDuckDNS(ctx, client, "https://www.duckdns.org/update", cfg.Domain, cfg.DuckDNSToken)
 		} else {
 			ip, err = lookupIPv4(ctx, cfg.Domain)
 		}
+		public.record(source, err)
 		switch {
 		case err != nil:
 			log.Warn("adresse publique inconnue", "error", err)
@@ -152,4 +182,27 @@ type duckError struct{}
 
 func (*duckError) Error() string {
 	return "DuckDNS a refusé la mise à jour : vérifiez DOMAIN et DUCKDNS_TOKEN"
+}
+
+// certificateExpiry lit la date d'expiration du certificat Let's Encrypt en cache (zéro s'il n'y en a pas encore).
+func certificateExpiry(ctx context.Context, manager *autocert.Manager, domain string) time.Time {
+	if manager == nil {
+		return time.Time{}
+	}
+	data, err := manager.Cache.Get(ctx, domain)
+	if err != nil {
+		return time.Time{}
+	}
+	for {
+		var block *pem.Block
+		block, data = pem.Decode(data)
+		if block == nil {
+			return time.Time{}
+		}
+		if block.Type == "CERTIFICATE" {
+			if cert, err := x509.ParseCertificate(block.Bytes); err == nil {
+				return cert.NotAfter
+			}
+		}
+	}
 }

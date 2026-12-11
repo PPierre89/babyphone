@@ -46,7 +46,10 @@ Pour chaque réglage de sensibilité (faible, moyenne, élevée), téléphone b�
 ## 5. À distance (NAS)
 
 - [ ] NAS installé selon `deploy/README.md` ; `https://<domaine>/healthz` répond `ok` en 4G.
-- [ ] Bébé : renseigner le domaine et le code d'enrôlement du journal → « Connecté au NAS ».
+- [ ] Administration `https://<IP du NAS>:8081` : empreinte du certificat identique à celle du journal, connexion avec le mot de passe initial, mot de passe changé.
+- [ ] Administration depuis la 4G (port non redirigé) : inaccessible.
+- [ ] Bébé : *Scanner le QR code du NAS* → « Connecté au NAS » ; la famille apparaît dans l'administration avec les noms.
+- [ ] Administration : **Bloquer** le parent pendant une écoute à distance → coupure ; **Débloquer** → reprise.
 - [ ] Ré-appairer le parent (pour qu'il reçoive l'adresse du NAS).
 - [ ] Parent en 4G (Wi-Fi coupé) : « Écouter » → chemin « À distance… » en moins de 10 s ; noter si c'est direct ou via le relais.
 - [ ] Alerte reçue en 4G, en veille, écran éteint, 30 minutes après le début.

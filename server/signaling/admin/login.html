@@ -1,0 +1,13 @@
+{{define "content"}}
+<section class="card narrow">
+  <h1>Connexion</h1>
+  {{with .Error}}<p class="alert error">{{.}}</p>{{end}}
+  <form method="post" action="/login">
+    <label for="password">Mot de passe</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+    <button class="primary">Se connecter</button>
+  </form>
+  <p class="hint">Premier lancement : le mot de passe initial est affiché dans le journal du conteneur
+  <em>babyphone</em> (UGOS : Docker → Conteneur → babyphone → Journal).</p>
+</section>
+{{end}}

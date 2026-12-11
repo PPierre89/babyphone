@@ -73,7 +73,13 @@ Connexion WebSocket : `wss://<domaine>/ws?family=<id>&device=<id>`. Une requête
 
 ### Liste des appareils
 
-Le téléphone bébé propriétaire envoie `sync_devices` `{"devices": [{"id", "publicKey"}]}` à chaque connexion et après chaque appairage ou retrait : c'est la liste exacte des parents autorisés. Un parent retiré est déconnecté sur-le-champ.
+Le téléphone bébé propriétaire envoie `sync_devices` `{"ownerName", "devices": [{"id", "publicKey", "name"}]}` à chaque connexion, après chaque appairage ou retrait, et quand il change de nom : c'est la liste exacte des parents autorisés. Un parent retiré est déconnecté sur-le-champ. Les noms (40 caractères au plus) ne servent qu'à l'administration du NAS.
+
+L'administrateur du NAS peut en plus **bloquer** un appareil : il est déconnecté et refusé (`blocked`) tant qu'il n'est pas débloqué, quoi que déclare le téléphone bébé.
+
+### QR code d'enrôlement
+
+L'administration du NAS affiche `babyphone://enroll?v=1&srv=<domaine>&code=<code d'enrôlement>`, que le téléphone bébé lit pour remplir l'adresse et le code.
 
 ### Messages scellés
 
@@ -85,7 +91,7 @@ Le `payload` des messages relayés vaut `{"sealed": base64url(iv ‖ AES-256-GCM
 | --- | --- |
 | `challenge`, `welcome` | Authentification, voir ci-dessus. |
 | `peer_joined` / `peer_left` | Un appareil de la famille se connecte ou se déconnecte (`from`). |
-| `error` | `{"code": …}` : `unauthorized`, `unknown_device`, `enrollment_refused`, `family_exists`, `family_full`, `not_owner`, `peer_offline`, `invalid_message`, `invalid_recipient`, `text_only`. |
+| `error` | `{"code": …}` : `unauthorized`, `unknown_device`, `blocked`, `enrollment_refused`, `family_exists`, `family_full`, `not_owner`, `peer_offline`, `invalid_message`, `invalid_recipient`, `text_only`. |
 
 ### Limites
 

@@ -9,6 +9,8 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY *.go ./
+# Pages de l'administration, embarquées dans le binaire (go:embed).
+COPY admin ./admin
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/signaling .
@@ -27,7 +29,8 @@ COPY --from=build /out/signaling /signaling
 COPY --from=build --chown=65532:65532 /out/data /data
 USER nonroot:nonroot
 # 8443 : HTTPS (rediriger le port 443 de la box ici) ; 3478 et 49160-49200 UDP : relais 4G ;
+# 8081 : administration (HTTPS auto-signé, réseau local uniquement) ;
 # 8080 : HTTP en clair, pour la sonde de santé ou un proxy inverse.
-EXPOSE 8080 8443 3478/udp 49160-49200/udp
+EXPOSE 8080 8081 8443 3478/udp 49160-49200/udp
 HEALTHCHECK --interval=30s --timeout=3s --retries=3 CMD ["/signaling", "-healthcheck"]
 ENTRYPOINT ["/signaling"]

@@ -5,10 +5,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -32,6 +34,7 @@ import fr.penpenic.babyphone.core.crypto.Secrets
 import fr.penpenic.babyphone.core.data.BabyphoneStore
 import fr.penpenic.babyphone.core.data.LocalConfig
 import fr.penpenic.babyphone.core.data.Sensitivity
+import fr.penpenic.babyphone.feature.pairing.QrScanner
 import kotlinx.coroutines.launch
 
 /** Réglages du téléphone bébé : nom, sensibilité, caméra, accès à distance, parents appairés. */
@@ -111,7 +114,34 @@ private fun RemoteSettings(cfg: LocalConfig, state: BabySnapshot, edit: ((LocalC
         // On accepte « monbebe.duckdns.org » aussi bien que « wss://… » ou « https://… ».
         var address by remember(cfg.serverUrl) { mutableStateOf(cfg.serverUrl?.removePrefix("wss://").orEmpty()) }
         var token by remember { mutableStateOf("") }
+        var scanning by remember { mutableStateOf(false) }
+        var scanError by remember { mutableStateOf(false) }
         val url = normalizeServerAddress(address)
+
+        // Le plus simple : lire le QR code affiché par l'administration du NAS (adresse et code d'un coup).
+        OutlinedButton(onClick = { scanning = true; scanError = false }, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.baby_remote_scan))
+        }
+        if (scanError) Text(stringResource(R.string.baby_remote_scan_invalid), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        if (scanning) {
+            AlertDialog(
+                onDismissRequest = { scanning = false },
+                confirmButton = { TextButton(onClick = { scanning = false }) { Text(stringResource(R.string.baby_pair_close)) } },
+                title = { Text(stringResource(R.string.baby_remote_scan)) },
+                text = {
+                    QrScanner(onResult = { text ->
+                        scanning = false
+                        val enrollment = parseEnrollmentUri(text)
+                        if (enrollment == null) {
+                            scanError = true
+                        } else {
+                            edit { it.copy(serverUrl = enrollment.first, enrollmentToken = enrollment.second, remoteEnrolled = false) }
+                        }
+                    })
+                },
+            )
+        }
+
         OutlinedTextField(
             value = address,
             onValueChange = { address = it.trim() },
@@ -176,4 +206,21 @@ internal fun normalizeServerAddress(input: String): String? {
         .removePrefix("wss://").removePrefix("https://")
         .trimEnd('/')
     return if (hostPattern.matches(host)) "wss://$host" else null
+}
+
+/**
+ * QR code de l'administration du NAS : `babyphone://enroll?v=1&srv=<domaine>&code=<code d'enrôlement>`.
+ * @return (adresse wss://, code), ou `null` si ce n'est pas un QR code d'enrôlement valide.
+ */
+internal fun parseEnrollmentUri(text: String): Pair<String, String>? {
+    val uri = runCatching { java.net.URI(text.trim()) }.getOrNull() ?: return null
+    if (uri.scheme != "babyphone" || uri.host != "enroll") return null
+    val params = uri.rawQuery.orEmpty().split("&").mapNotNull { part ->
+        val i = part.indexOf('=')
+        if (i <= 0) null else part.substring(0, i) to runCatching { java.net.URLDecoder.decode(part.substring(i + 1), "UTF-8") }.getOrDefault("")
+    }.toMap()
+    if (params["v"] != "1") return null
+    val server = params["srv"]?.let(::normalizeServerAddress) ?: return null
+    val code = params["code"]?.trim()?.takeIf { c -> c.count { it.isLetterOrDigit() } >= 16 && c.length <= 64 } ?: return null
+    return server to code
 }

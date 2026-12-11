@@ -7,6 +7,8 @@
 # Ailleurs : docker compose up -d
 #
 # À REMPLIR : DOMAIN, et DUCKDNS_TOKEN si le domaine est chez DuckDNS. Rien d'autre.
+# Administration : https://<adresse IP du NAS>:8081 depuis le Wi-Fi de la maison
+# (mot de passe initial dans le journal du conteneur).
 
 services:
   babyphone:
@@ -17,10 +19,12 @@ services:
     environment:
       DOMAIN: "monbebe.duckdns.org"   # ← votre domaine, sans https://
       DUCKDNS_TOKEN: ""               # ← jeton DuckDNS (laisser vide avec un autre DNS dynamique)
+      TZ: "Europe/Paris"              # heures affichées dans l'administration
     ports:
       - "8443:8443/tcp"               # la box redirige son port 443 vers ce port du NAS
       - "3478:3478/udp"               # relais 4G
       - "49160-49200:49160-49200/udp" # relais 4G
+      - "8081:8081/tcp"               # administration : réseau local SEULEMENT, ne pas rediriger sur la box
     volumes:
       # Familles, clés publiques, certificat et secrets générés : conservés lors des mises à jour.
       - babyphone_data:/data

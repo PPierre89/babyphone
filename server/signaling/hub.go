@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"regexp"
 	"sort"
+	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/coder/websocket"
 	"golang.org/x/time/rate"
@@ -60,11 +63,12 @@ func DefaultLimits() Limits {
 }
 
 type client struct {
-	family string
-	device string
-	conn   *websocket.Conn
-	send   chan []byte
-	cancel context.CancelFunc
+	family    string
+	device    string
+	connected time.Time
+	conn      *websocket.Conn
+	send      chan []byte
+	cancel    context.CancelFunc
 }
 
 // Hub met en relation les appareils authentifiés d'une même famille. Une famille ne voit jamais les autres.
@@ -73,18 +77,60 @@ type Hub struct {
 	families map[string]map[string]*client
 	cfg      Config
 	store    *Store
+	enroll   *Enrollment
+	events   *EventLog
 	log      *slog.Logger
 	// enrolls limite les tentatives d'enrôlement, tous appareils confondus (code deviné par force brute).
 	enrolls *rate.Limiter
 }
 
-func NewHub(cfg Config, store *Store, log *slog.Logger) *Hub {
+func NewHub(cfg Config, store *Store, enroll *Enrollment, events *EventLog, log *slog.Logger) *Hub {
 	return &Hub{
 		families: map[string]map[string]*client{},
 		cfg:      cfg,
 		store:    store,
+		enroll:   enroll,
+		events:   events,
 		log:      log,
 		enrolls:  rate.NewLimiter(rate.Every(10*time.Second), 5),
+	}
+}
+
+// Online renvoie, par famille, les appareils connectés et l'heure de leur connexion.
+func (h *Hub) Online() map[string]map[string]time.Time {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make(map[string]map[string]time.Time, len(h.families))
+	for fam, members := range h.families {
+		out[fam] = make(map[string]time.Time, len(members))
+		for id, c := range members {
+			out[fam][id] = c.connected
+		}
+	}
+	return out
+}
+
+// Connections renvoie le nombre d'appareils connectés.
+func (h *Hub) Connections() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := 0
+	for _, members := range h.families {
+		n += len(members)
+	}
+	return n
+}
+
+// DisconnectFamily ferme toutes les connexions d'une famille (suppression par l'administrateur).
+func (h *Hub) DisconnectFamily(family string) {
+	h.mu.Lock()
+	var targets []*client
+	for _, c := range h.families[family] {
+		targets = append(targets, c)
+	}
+	h.mu.Unlock()
+	for _, c := range targets {
+		c.cancel()
 	}
 }
 
@@ -140,7 +186,7 @@ func (h *Hub) leave(c *client) {
 	h.broadcast(c.family, c.device, Message{Type: "peer_left", From: c.device})
 }
 
-// kick déconnecte un appareil retiré de la famille.
+// kick déconnecte un appareil (retiré de la famille, bloqué, ou à la demande de l'administrateur).
 func (h *Hub) kick(family, device string) {
 	h.mu.Lock()
 	c := h.families[family][device]
@@ -201,7 +247,8 @@ func errorMessage(code string) Message {
 }
 
 // refuse envoie la raison du refus puis ferme la connexion.
-func (h *Hub) refuse(ctx context.Context, conn *websocket.Conn, code string) {
+func (h *Hub) refuse(ctx context.Context, conn *websocket.Conn, family, device, code string) {
+	h.events.Add(eventRefused, family, device, code)
 	data, _ := json.Marshal(errorMessage(code))
 	wctx, cancel := context.WithTimeout(ctx, h.cfg.Limits.WriteTimeout)
 	_ = conn.Write(wctx, websocket.MessageText, data)
@@ -247,9 +294,12 @@ func (h *Hub) authenticate(ctx context.Context, conn *websocket.Conn, family, de
 		if !verifySignature(key, family, device, nonce, p.Signature) {
 			return "unauthorized"
 		}
+		if h.store.IsBlocked(family, device) {
+			return "blocked"
+		}
 		return ""
 	case "enroll":
-		if !h.enrolls.Allow() || !sameSecret(normalizeCode(p.Token), normalizeCode(h.cfg.EnrollmentToken)) {
+		if !h.enrolls.Allow() || !h.enroll.Accepts(p.Token) {
 			h.log.Warn("enrôlement refusé", "family", family)
 			return "enrollment_refused"
 		}
@@ -263,7 +313,11 @@ func (h *Hub) authenticate(ctx context.Context, conn *websocket.Conn, family, de
 			h.log.Error("enregistrement impossible", "error", err)
 			return "unauthorized"
 		}
+		if h.store.IsBlocked(family, device) {
+			return "blocked"
+		}
 		h.log.Info("famille enrôlée", "family", family, "device", device)
+		h.events.Add(eventEnroll, family, device, "")
 		return ""
 	default:
 		return "unauthorized"
@@ -273,9 +327,11 @@ func (h *Hub) authenticate(ctx context.Context, conn *websocket.Conn, family, de
 // syncDevices applique la liste des parents déclarée par le téléphone bébé propriétaire de la famille.
 func (h *Hub) syncDevices(c *client, payload json.RawMessage) {
 	var p struct {
-		Devices []struct {
+		OwnerName string `json:"ownerName"`
+		Devices   []struct {
 			ID        string `json:"id"`
 			PublicKey string `json:"publicKey"`
+			Name      string `json:"name"`
 		} `json:"devices"`
 	}
 	if json.Unmarshal(payload, &p) != nil || len(p.Devices) >= h.cfg.Limits.MaxDevicesPerFamily {
@@ -283,6 +339,7 @@ func (h *Hub) syncDevices(c *client, payload json.RawMessage) {
 		return
 	}
 	devices := map[string]string{}
+	names := map[string]string{c.device: cleanName(p.OwnerName)}
 	for _, d := range p.Devices {
 		if !validID(d.ID) {
 			h.deliver(c, errorMessage("invalid_message"))
@@ -293,8 +350,9 @@ func (h *Hub) syncDevices(c *client, payload json.RawMessage) {
 			return
 		}
 		devices[d.ID] = d.PublicKey
+		names[d.ID] = cleanName(d.Name)
 	}
-	removed, err := h.store.Sync(c.family, c.device, devices)
+	removed, err := h.store.Sync(c.family, c.device, devices, names)
 	if err != nil {
 		h.deliver(c, errorMessage("not_owner"))
 		return
@@ -303,6 +361,21 @@ func (h *Hub) syncDevices(c *client, payload json.RawMessage) {
 		h.kick(c.family, id)
 	}
 	h.log.Info("appareils synchronisés", "family", c.family, "count", len(devices), "removed", len(removed))
+	h.events.Add(eventSync, c.family, c.device, fmt.Sprintf("%d parent(s)", len(devices)))
+}
+
+// cleanName garde un nom lisible et court : pas de caractères de contrôle, 40 caractères au plus.
+func cleanName(name string) string {
+	name = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, strings.TrimSpace(name))
+	if runes := []rune(name); len(runes) > 40 {
+		name = string(runes[:40])
+	}
+	return name
 }
 
 // serve gère une connexion jusqu'à sa fermeture.
@@ -312,17 +385,19 @@ func (h *Hub) serve(ctx context.Context, conn *websocket.Conn, family, device st
 	conn.SetReadLimit(h.cfg.Limits.MaxMessageBytes)
 
 	if code := h.authenticate(ctx, conn, family, device); code != "" {
-		h.refuse(ctx, conn, code)
+		h.refuse(ctx, conn, family, device, code)
 		return
 	}
 
-	c := &client{family: family, device: device, conn: conn, send: make(chan []byte, 64), cancel: cancel}
+	c := &client{family: family, device: device, connected: time.Now(), conn: conn, send: make(chan []byte, 64), cancel: cancel}
 	if err := h.join(c); err != nil {
-		h.refuse(ctx, conn, "family_full")
+		h.refuse(ctx, conn, family, device, "family_full")
 		return
 	}
 	defer h.leave(c)
 	h.log.Info("appareil connecté", "family", family, "device", device)
+	h.events.Add(eventConnect, family, device, "")
+	defer h.events.Add(eventDisconnect, family, device, "")
 
 	go h.writeLoop(ctx, c)
 

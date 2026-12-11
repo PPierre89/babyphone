@@ -29,6 +29,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata" // fuseaux horaires embarqués : l'image distroless n'en a pas (variable TZ)
 
 	"github.com/coder/websocket"
 )
@@ -51,11 +52,14 @@ type Config struct {
 	// PublicIP : adresse annoncée par le relais TURN. Vide : déduite du domaine (ou de DuckDNS).
 	PublicIP string
 	DataDir  string
-	// EnrollmentToken permet à un téléphone bébé de créer sa famille. Vide : enrôlement fermé.
-	EnrollmentToken string
-	EnrollmentFile  string // où le code généré est conservé ("" si fourni par l'environnement)
-	TURNSecret      string
-	TURNURLs        []string
+	// EnrollmentToken impose le code d'enrôlement ; vide : code généré et conservé (voir Enrollment).
+	EnrollmentToken  string
+	EnrollmentClosed bool
+	// AdminAddr : interface d'administration (HTTPS auto-signé, réseau local uniquement) ; "" pour la couper.
+	AdminAddr     string
+	AdminPassword string
+	TURNSecret    string
+	TURNURLs      []string
 	// TURNListen : adresse UDP du relais intégré ; vide s'il est désactivé ou externe (coturn).
 	TURNListen   string
 	RelayMinPort int
@@ -77,6 +81,8 @@ func configFromEnv() (Config, error) {
 		DuckDNSToken:    strings.TrimSpace(os.Getenv("DUCKDNS_TOKEN")),
 		PublicIP:        strings.TrimSpace(os.Getenv("PUBLIC_IP")),
 		DataDir:         "/data",
+		AdminAddr:       ":8081",
+		AdminPassword:   os.Getenv("ADMIN_PASSWORD"),
 		EnrollmentToken: strings.TrimSpace(os.Getenv("ENROLLMENT_TOKEN")),
 		TURNSecret:      os.Getenv("TURN_SECRET"),
 		RelayMinPort:    49160,
@@ -108,10 +114,17 @@ func configFromEnv() (Config, error) {
 	if cfg.EnrollmentToken != "" && len(normalizeCode(cfg.EnrollmentToken)) < 16 {
 		return cfg, errors.New("ENROLLMENT_TOKEN doit faire au moins 16 caractères (ou laissez-le vide : un code est généré)")
 	}
-	if closed, _ := strconv.ParseBool(os.Getenv("ENROLLMENT_CLOSED")); closed {
-		cfg.EnrollmentToken = ""
-	} else if cfg.EnrollmentToken == "" {
-		cfg.EnrollmentFile = "enrollment-code.txt"
+	cfg.EnrollmentClosed, _ = strconv.ParseBool(os.Getenv("ENROLLMENT_CLOSED"))
+	if v, ok := os.LookupEnv("ADMIN_ADDR"); ok {
+		cfg.AdminAddr = v
+		if off, _ := strconv.ParseBool(os.Getenv("ADMIN_DISABLED")); off || v == "off" {
+			cfg.AdminAddr = ""
+		}
+	} else if off, _ := strconv.ParseBool(os.Getenv("ADMIN_DISABLED")); off {
+		cfg.AdminAddr = ""
+	}
+	if cfg.AdminPassword != "" && len(cfg.AdminPassword) < minAdminPassword {
+		return cfg, fmt.Errorf("ADMIN_PASSWORD doit faire au moins %d caractères", minAdminPassword)
 	}
 	if v := os.Getenv("RELAY_PORTS"); v != "" {
 		min, max, ok := strings.Cut(v, "-")
@@ -246,11 +259,18 @@ func main() {
 		log.Error("lecture des familles impossible", "error", err)
 		os.Exit(1)
 	}
+	enroll, err := NewEnrollment(cfg.DataDir, cfg.EnrollmentToken, cfg.EnrollmentClosed)
+	if err != nil {
+		log.Error("code d'enrôlement illisible", "error", err)
+		os.Exit(1)
+	}
+	events := NewEventLog(200)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	handler := NewHandler(cfg, NewHub(cfg, store, log))
+	hub := NewHub(cfg, store, enroll, events, log)
+	handler := NewHandler(cfg, hub)
 	servers := []*http.Server{{
 		Addr:              cfg.ListenAddr,
 		Handler:           handler,
@@ -258,20 +278,33 @@ func main() {
 		MaxHeaderBytes:    8 << 10,
 	}}
 
-	public := &publicAddress{}
+	rt := &Runtime{cfg: cfg, started: time.Now(), public: &publicAddress{}, hub: hub, store: store, enroll: enroll, events: events}
 	if cfg.Domain != "" {
 		https, manager := httpsServer(cfg, handler)
+		rt.certs = manager
 		servers = append(servers, https)
-		go watchPublicAddress(ctx, cfg, public, log)
+		go watchPublicAddress(ctx, cfg, rt.public, log)
 		go warmCertificate(ctx, cfg, manager, log)
 	}
 	if cfg.TURNListen != "" {
-		relay, err := startTURN(cfg, public, log)
+		relay, generator, err := startTURN(cfg, rt.public, log)
 		if err != nil {
 			log.Error("relais TURN impossible à démarrer", "error", err, "addr", cfg.TURNListen)
 			os.Exit(1)
 		}
+		rt.relay = generator
 		defer relay.Close()
+	}
+	code, open, _ := enroll.Snapshot()
+	banner := bannerInfo{Code: code, Open: open}
+	if cfg.AdminAddr != "" {
+		admin, err := newAdmin(rt, log)
+		if err != nil {
+			log.Error("administration impossible à démarrer", "error", err)
+			os.Exit(1)
+		}
+		servers = append(servers, admin.server())
+		banner.AdminAddr, banner.AdminPassword, banner.AdminFingerprint = cfg.AdminAddr, admin.initialPassword(), admin.fingerprint
 	}
 
 	go func() {
@@ -284,8 +317,8 @@ func main() {
 	}()
 
 	log.Info("serveur démarré", "version", version, "http", cfg.ListenAddr, "domaine", cfg.Domain,
-		"https", cfg.Domain != "", "turn_integre", cfg.TURNListen != "", "enrolement", cfg.EnrollmentToken != "")
-	printBanner(os.Stdout, cfg)
+		"https", cfg.Domain != "", "turn_integre", cfg.TURNListen != "", "enrolement", open, "administration", cfg.AdminAddr)
+	printBanner(os.Stdout, cfg, banner)
 
 	errs := make(chan error, len(servers))
 	for _, srv := range servers {

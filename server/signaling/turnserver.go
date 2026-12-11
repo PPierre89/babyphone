@@ -19,10 +19,16 @@ const maxAllocations = 20
 // startTURN démarre le relais STUN/TURN intégré (UDP), utilisé quand les deux téléphones ne peuvent pas
 // se joindre directement (4G). Il ne voit que des paquets chiffrés (DTLS-SRTP).
 // Identifiants : format « REST » (expiration:appareil, HMAC-SHA1 du secret), délivrés après authentification.
-func startTURN(cfg Config, public *publicAddress, log *slog.Logger) (*turn.Server, error) {
+func startTURN(cfg Config, public *publicAddress, log *slog.Logger) (*turn.Server, *relayGenerator, error) {
 	conn, err := net.ListenPacket("udp4", cfg.TURNListen)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	generator := &relayGenerator{
+		public:  public,
+		minPort: cfg.RelayMinPort,
+		maxPort: cfg.RelayMaxPort,
+		limit:   maxAllocations,
 	}
 	factory := logging.NewDefaultLoggerFactory()
 	factory.DefaultLogLevel = logging.LogLevelError
@@ -30,23 +36,18 @@ func startTURN(cfg Config, public *publicAddress, log *slog.Logger) (*turn.Serve
 		Realm:       cfg.Domain,
 		AuthHandler: turn.LongTermTURNRESTAuthHandler(cfg.TURNSecret, factory.NewLogger("turn")),
 		PacketConnConfigs: []turn.PacketConnConfig{{
-			PacketConn: conn,
-			RelayAddressGenerator: &relayGenerator{
-				public:  public,
-				minPort: cfg.RelayMinPort,
-				maxPort: cfg.RelayMaxPort,
-				limit:   maxAllocations,
-			},
-			PermissionHandler: allowPeer,
+			PacketConn:            conn,
+			RelayAddressGenerator: generator,
+			PermissionHandler:     allowPeer,
 		}},
 		LoggerFactory: factory,
 	})
 	if err != nil {
 		_ = conn.Close()
-		return nil, err
+		return nil, nil, err
 	}
 	log.Info("relais TURN démarré", "udp", cfg.TURNListen, "relais", fmt.Sprintf("%d-%d", cfg.RelayMinPort, cfg.RelayMaxPort))
-	return server, nil
+	return server, generator, nil
 }
 
 // allowPeer décide vers quelles adresses le relais accepte d'envoyer.
@@ -92,6 +93,9 @@ type relayGenerator struct {
 }
 
 var errNoPublicAddress = errors.New("adresse publique encore inconnue")
+
+// Active renvoie le nombre de relais ouverts en ce moment.
+func (g *relayGenerator) Active() int { return int(g.active.Load()) }
 
 func (g *relayGenerator) Validate() error {
 	if g.minPort <= 0 || g.maxPort < g.minPort {
