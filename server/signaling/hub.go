@@ -15,7 +15,7 @@ import (
 )
 
 // Message est l'enveloppe échangée avec les appareils (voir PROTOCOL.md).
-// Le serveur ne lit que Type et To ; Payload lui est opaque et n'est jamais journalisé.
+// Le serveur ne lit que Type et To ; Payload lui est opaque (scellé par les téléphones) et n'est jamais journalisé.
 type Message struct {
 	Type    string          `json:"type"`
 	To      string          `json:"to,omitempty"`
@@ -25,11 +25,13 @@ type Message struct {
 
 // Types relayés entre appareils. Tout autre type est refusé.
 var relayedTypes = map[string]bool{
-	"offer":  true,
-	"answer": true,
-	"ice":    true,
-	"alert":  true,
-	"status": true,
+	"offer":   true,
+	"answer":  true,
+	"ice":     true,
+	"alert":   true,
+	"status":  true,
+	"hangup":  true,
+	"command": true,
 }
 
 var idPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
@@ -65,16 +67,25 @@ type client struct {
 	cancel context.CancelFunc
 }
 
-// Hub met en relation les appareils d'une même famille. Une famille ne voit jamais les autres.
+// Hub met en relation les appareils authentifiés d'une même famille. Une famille ne voit jamais les autres.
 type Hub struct {
 	mu       sync.Mutex
 	families map[string]map[string]*client
-	limits   Limits
+	cfg      Config
+	store    *Store
 	log      *slog.Logger
+	// enrolls limite les tentatives d'enrôlement, tous appareils confondus (code deviné par force brute).
+	enrolls *rate.Limiter
 }
 
-func NewHub(limits Limits, log *slog.Logger) *Hub {
-	return &Hub{families: map[string]map[string]*client{}, limits: limits, log: log}
+func NewHub(cfg Config, store *Store, log *slog.Logger) *Hub {
+	return &Hub{
+		families: map[string]map[string]*client{},
+		cfg:      cfg,
+		store:    store,
+		log:      log,
+		enrolls:  rate.NewLimiter(rate.Every(10*time.Second), 5),
+	}
 }
 
 var errFamilyFull = errors.New("famille complète")
@@ -88,7 +99,7 @@ func (h *Hub) join(c *client) error {
 		h.families[c.family] = members
 	}
 	old := members[c.device]
-	if old == nil && len(members) >= h.limits.MaxDevicesPerFamily {
+	if old == nil && len(members) >= h.cfg.Limits.MaxDevicesPerFamily {
 		h.mu.Unlock()
 		return errFamilyFull
 	}
@@ -105,8 +116,11 @@ func (h *Hub) join(c *client) error {
 		old.cancel()
 	}
 	sort.Strings(peers)
-	payload, _ := json.Marshal(map[string][]string{"peers": peers})
-	h.deliver(c, Message{Type: "peers", Payload: payload})
+	payload, _ := json.Marshal(map[string]any{
+		"peers":      peers,
+		"iceServers": turnCredentials(h.cfg.TURNSecret, h.cfg.TURNURLs, c.device, time.Now(), h.cfg.TURNTTL),
+	})
+	h.deliver(c, Message{Type: "welcome", Payload: payload})
 	h.broadcast(c.family, c.device, Message{Type: "peer_joined", From: c.device})
 	return nil
 }
@@ -126,6 +140,16 @@ func (h *Hub) leave(c *client) {
 	h.broadcast(c.family, c.device, Message{Type: "peer_left", From: c.device})
 }
 
+// kick déconnecte un appareil retiré de la famille.
+func (h *Hub) kick(family, device string) {
+	h.mu.Lock()
+	c := h.families[family][device]
+	h.mu.Unlock()
+	if c != nil {
+		c.cancel()
+	}
+}
+
 // route relaie un message d'un appareil vers un pair (To renseigné) ou vers toute la famille.
 func (h *Hub) route(from *client, msg Message) {
 	msg.From = from.device
@@ -137,7 +161,7 @@ func (h *Hub) route(from *client, msg Message) {
 	target := h.families[from.family][msg.To]
 	h.mu.Unlock()
 	if target == nil {
-		h.deliver(from, Message{Type: "error", Payload: json.RawMessage(`{"code":"peer_offline"}`)})
+		h.deliver(from, errorMessage("peer_offline"))
 		return
 	}
 	h.deliver(target, msg)
@@ -171,15 +195,130 @@ func (h *Hub) deliver(c *client, msg Message) {
 	}
 }
 
+func errorMessage(code string) Message {
+	payload, _ := json.Marshal(map[string]string{"code": code})
+	return Message{Type: "error", Payload: payload}
+}
+
+// refuse envoie la raison du refus puis ferme la connexion.
+func (h *Hub) refuse(ctx context.Context, conn *websocket.Conn, code string) {
+	data, _ := json.Marshal(errorMessage(code))
+	wctx, cancel := context.WithTimeout(ctx, h.cfg.Limits.WriteTimeout)
+	_ = conn.Write(wctx, websocket.MessageText, data)
+	cancel()
+	conn.Close(websocket.StatusPolicyViolation, code)
+}
+
+// authenticate envoie un défi et vérifie la réponse : signature d'un appareil connu (auth),
+// ou création de la famille par son premier appareil avec le code d'enrôlement (enroll).
+// Renvoie le code d'erreur à transmettre, ou "" si l'appareil est accepté.
+func (h *Hub) authenticate(ctx context.Context, conn *websocket.Conn, family, device string) string {
+	nonce := newNonce()
+	challenge, _ := json.Marshal(Message{Type: "challenge", Payload: json.RawMessage(`{"nonce":"` + nonce + `"}`)})
+	wctx, cancel := context.WithTimeout(ctx, h.cfg.Limits.WriteTimeout)
+	err := conn.Write(wctx, websocket.MessageText, challenge)
+	cancel()
+	if err != nil {
+		return "unauthorized"
+	}
+
+	actx, cancel := context.WithTimeout(ctx, h.cfg.AuthTimeout)
+	defer cancel()
+	_, data, err := conn.Read(actx)
+	if err != nil {
+		return "unauthorized"
+	}
+	var msg Message
+	var p struct {
+		Signature string `json:"signature"`
+		Token     string `json:"token"`
+		PublicKey string `json:"publicKey"`
+	}
+	if json.Unmarshal(data, &msg) != nil || json.Unmarshal(msg.Payload, &p) != nil {
+		return "unauthorized"
+	}
+
+	switch msg.Type {
+	case "auth":
+		key, ok := h.store.Key(family, device)
+		if !ok {
+			return "unknown_device"
+		}
+		if !verifySignature(key, family, device, nonce, p.Signature) {
+			return "unauthorized"
+		}
+		return ""
+	case "enroll":
+		if !h.enrolls.Allow() || !sameSecret(normalizeCode(p.Token), normalizeCode(h.cfg.EnrollmentToken)) {
+			h.log.Warn("enrôlement refusé", "family", family)
+			return "enrollment_refused"
+		}
+		if !verifySignature(p.PublicKey, family, device, nonce, p.Signature) {
+			return "unauthorized"
+		}
+		if err := h.store.Enroll(family, device, p.PublicKey); err != nil {
+			if errors.Is(err, errFamilyExists) {
+				return "family_exists"
+			}
+			h.log.Error("enregistrement impossible", "error", err)
+			return "unauthorized"
+		}
+		h.log.Info("famille enrôlée", "family", family, "device", device)
+		return ""
+	default:
+		return "unauthorized"
+	}
+}
+
+// syncDevices applique la liste des parents déclarée par le téléphone bébé propriétaire de la famille.
+func (h *Hub) syncDevices(c *client, payload json.RawMessage) {
+	var p struct {
+		Devices []struct {
+			ID        string `json:"id"`
+			PublicKey string `json:"publicKey"`
+		} `json:"devices"`
+	}
+	if json.Unmarshal(payload, &p) != nil || len(p.Devices) >= h.cfg.Limits.MaxDevicesPerFamily {
+		h.deliver(c, errorMessage("invalid_message"))
+		return
+	}
+	devices := map[string]string{}
+	for _, d := range p.Devices {
+		if !validID(d.ID) {
+			h.deliver(c, errorMessage("invalid_message"))
+			return
+		}
+		if _, err := parseKey(d.PublicKey); err != nil {
+			h.deliver(c, errorMessage("invalid_message"))
+			return
+		}
+		devices[d.ID] = d.PublicKey
+	}
+	removed, err := h.store.Sync(c.family, c.device, devices)
+	if err != nil {
+		h.deliver(c, errorMessage("not_owner"))
+		return
+	}
+	for _, id := range removed {
+		h.kick(c.family, id)
+	}
+	h.log.Info("appareils synchronisés", "family", c.family, "count", len(devices), "removed", len(removed))
+}
+
 // serve gère une connexion jusqu'à sa fermeture.
 func (h *Hub) serve(ctx context.Context, conn *websocket.Conn, family, device string) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	conn.SetReadLimit(h.limits.MaxMessageBytes)
+	conn.SetReadLimit(h.cfg.Limits.MaxMessageBytes)
+
+	if code := h.authenticate(ctx, conn, family, device); code != "" {
+		h.refuse(ctx, conn, code)
+		return
+	}
 
 	c := &client{family: family, device: device, conn: conn, send: make(chan []byte, 64), cancel: cancel}
 	if err := h.join(c); err != nil {
-		conn.Close(websocket.StatusPolicyViolation, err.Error())
+		h.refuse(ctx, conn, "family_full")
 		return
 	}
 	defer h.leave(c)
@@ -187,7 +326,7 @@ func (h *Hub) serve(ctx context.Context, conn *websocket.Conn, family, device st
 
 	go h.writeLoop(ctx, c)
 
-	limiter := rate.NewLimiter(rate.Limit(h.limits.MessagesPerSecond), h.limits.Burst)
+	limiter := rate.NewLimiter(rate.Limit(h.cfg.Limits.MessagesPerSecond), h.cfg.Limits.Burst)
 	for {
 		typ, data, err := conn.Read(ctx)
 		if err != nil {
@@ -200,16 +339,24 @@ func (h *Hub) serve(ctx context.Context, conn *websocket.Conn, family, device st
 			return
 		}
 		if typ != websocket.MessageText {
-			h.deliver(c, Message{Type: "error", Payload: json.RawMessage(`{"code":"text_only"}`)})
+			h.deliver(c, errorMessage("text_only"))
 			continue
 		}
 		var msg Message
-		if err := json.Unmarshal(data, &msg); err != nil || !relayedTypes[msg.Type] {
-			h.deliver(c, Message{Type: "error", Payload: json.RawMessage(`{"code":"invalid_message"}`)})
+		if err := json.Unmarshal(data, &msg); err != nil {
+			h.deliver(c, errorMessage("invalid_message"))
+			continue
+		}
+		if msg.Type == "sync_devices" {
+			h.syncDevices(c, msg.Payload)
+			continue
+		}
+		if !relayedTypes[msg.Type] {
+			h.deliver(c, errorMessage("invalid_message"))
 			continue
 		}
 		if msg.To != "" && !validID(msg.To) {
-			h.deliver(c, Message{Type: "error", Payload: json.RawMessage(`{"code":"invalid_recipient"}`)})
+			h.deliver(c, errorMessage("invalid_recipient"))
 			continue
 		}
 		h.route(c, msg)
@@ -217,14 +364,14 @@ func (h *Hub) serve(ctx context.Context, conn *websocket.Conn, family, device st
 }
 
 func (h *Hub) writeLoop(ctx context.Context, c *client) {
-	ticker := time.NewTicker(h.limits.PingInterval)
+	ticker := time.NewTicker(h.cfg.Limits.PingInterval)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case data := <-c.send:
-			wctx, cancel := context.WithTimeout(ctx, h.limits.WriteTimeout)
+			wctx, cancel := context.WithTimeout(ctx, h.cfg.Limits.WriteTimeout)
 			err := c.conn.Write(wctx, websocket.MessageText, data)
 			cancel()
 			if err != nil {
@@ -232,7 +379,7 @@ func (h *Hub) writeLoop(ctx context.Context, c *client) {
 				return
 			}
 		case <-ticker.C:
-			pctx, cancel := context.WithTimeout(ctx, h.limits.WriteTimeout)
+			pctx, cancel := context.WithTimeout(ctx, h.cfg.Limits.WriteTimeout)
 			err := c.conn.Ping(pctx)
 			cancel()
 			if err != nil {

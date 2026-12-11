@@ -1,0 +1,72 @@
+# Sécurité : modèle de menace et audit (phase 6)
+
+Ce document fait l'inventaire de ce qui protège la chambre, de ce qui a été vérifié, et de ce qui reste à surveiller. Il sert de grille pour l'audit externe recommandé avant une diffusion au-delà de la famille.
+
+## Ce qu'on protège
+
+| Bien | Sensibilité |
+| --- | --- |
+| Son et image de la chambre | Maximale |
+| Alertes (heures de pleurs, rythme de sommeil), état (batterie, berceuse) | Élevée : révèle la vie du foyer |
+| Commandes (veilleuse, berceuse, sensibilité) | Élevée : un intrus pourrait déranger l'enfant |
+| Identité des appareils, liste de la famille | Moyenne |
+
+## Qui peut attaquer
+
+| Attaquant | Capacités supposées |
+| --- | --- |
+| Voisin ou invité sur le Wi-Fi de la maison | Écoute et injecte du trafic local, se connecte au téléphone bébé, annonce de faux services mDNS |
+| Opérateur réseau, Wi-Fi public, 4G | Observe et modifie le trafic entre les téléphones et le NAS |
+| NAS compromis (faille Docker, mot de passe faible) | Contrôle total de la signalisation et du relais TURN |
+| Personne ayant brièvement le téléphone parent en main | Peut tenter d'en extraire des secrets |
+| Application malveillante sur un des téléphones | Sans privilège root |
+
+Hors périmètre : téléphone rooté ou compromis au niveau du système, attaque physique sur le matériel sécurisé.
+
+## Mesures et vérifications
+
+| # | Menace | Mesure | Vérifié par |
+| --- | --- | --- | --- |
+| 1 | Un appareil du Wi-Fi écoute la chambre | TLS mutuel, seules les clés appairées sont acceptées (ADR 0008) | `LanSignalingTest` : téléphone non appairé refusé |
+| 2 | Faux téléphone bébé (mDNS usurpé) | Clé du bébé épinglée à l'appairage ; l'annonce mDNS n'est qu'un indice d'adresse | `LanSignalingTest` : le parent refuse une autre clé |
+| 3 | Interception pendant l'appairage | Clé du bébé lue dans le QR code ; preuve HMAC liée à la clé TLS du parent ; secret jamais transmis, usage unique, 2 minutes | `LinkKeysTest`, `PairingPayloadTest` |
+| 4 | Substitution des clés DTLS (homme du milieu WebRTC) | Les SDP voyagent dans un canal authentifié : TLS épinglé en local, scellement AES-GCM via le NAS | `PayloadSealerTest` |
+| 5 | Le NAS lit les alertes ou injecte des commandes | Scellement de bout en bout avec la clé de lien ; type, émetteur et destinataire authentifiés | `PayloadSealerTest` : altération, changement d'émetteur, de destinataire ou de type refusés |
+| 6 | Rejeu d'un message (ex. « veilleuse allumée ») | Horodatage chiffré (±2 min) et mémoire des nonces | `PayloadSealerTest` |
+| 7 | Usurpation d'un téléphone auprès du NAS | Défi signé par la clé Keystore ; le NAS ne stocke que des clés publiques | `TestUnknownDeviceAndWrongKey` |
+| 8 | Création de famille par un inconnu | Code d'enrôlement (≥ 16 caractères, temps constant), débit limité, famille non réattribuable | `TestEnrollmentRefusals`, `TestEnrollmentClosedWithoutToken` |
+| 9 | Parent retiré qui garde l'accès | Clé de lien effacée, TLS refusé, `sync_devices` : déconnexion immédiate au NAS | `TestOnlyOwnerCanSyncAndRemovedDeviceIsKicked` |
+| 10 | Un parent modifie la liste de la famille | Seul le téléphone bébé propriétaire peut synchroniser | idem |
+| 11 | Déni de service sur le serveur | Taille 64 Kio, 20 messages/s, 8 appareils, authentification en 10 s, file d'envoi bornée | `TestOversizedMessageClosesConnection`, `TestRateLimit`, `TestAuthTimeout` |
+| 12 | Page web malveillante qui se connecte au NAS | En-tête `Origin` refusé | `TestRejectsBrowserOrigin` |
+| 13 | Relais TURN détourné vers le NAS ou ses conteneurs | Identifiants temporaires réservés aux téléphones authentifiés ; boucle locale, réseaux Docker et adresses spéciales interdits ; 20 relais au plus | `TestPeerFilter`, `TestEmbeddedTURNAllocation` |
+| 14 | Interception TLS par une autorité ajoutée sur le téléphone | `networkSecurityConfig` : autorités du système uniquement, aucun trafic en clair | revue de configuration |
+| 15 | Extraction des clés depuis le téléphone | Clés d'appareil et de lien dans l'Android Keystore (StrongBox si présent), non exportables ; `allowBackup=false` | revue de code |
+| 16 | Fuite de secrets dans les journaux | Secret d'appairage absent de `toString`, payloads jamais journalisés par le serveur, logs de debug retirés en release | `PairingPayloadTest`, revue |
+| 17 | Commande hors bornes (volume, durée) | Valeurs validées et bornées par le téléphone bébé | revue de `applyCommand` |
+| 18 | Enregistrement à l'insu | Aucun enregistrement du son ni de l'image ; caméra allumée seulement sur demande, signalée à l'écran du bébé | revue de code |
+| 19 | Certificat du NAS intercepté ou expiré | Let's Encrypt automatique (TLS-ALPN-01), TLS 1.2 minimum ; la sécurité ne repose pas dessus (scellement) | revue de `public.go` |
+| 20 | Code d'enrôlement deviné | 125 bits générés au premier lancement, temps constant, débit limité | `TestEnrollmentCodeFormat`, `TestEnrollmentRefusals` |
+| 21 | Chaîne d'approvisionnement | Actions épinglées par empreinte, `govulncheck`, Dependabot, APK signé, SBOM, attestations de provenance | CI |
+
+Résultat des tests automatisés au moment de l'audit : tous les tests Android (JVM) et Go passent, `go vet` et Android Lint sans erreur. Couverture Go : environ 69 % (le relais TURN est testé avec une vraie allocation).
+
+## Risques résiduels
+
+- **Métadonnées visibles par le NAS** : qui est connecté, quand, et le type des messages (une alerte reste visible comme « alerte », pas son contenu). Acceptable pour un NAS personnel.
+- **Déni de service local** : un appareil du Wi-Fi peut saturer le port du téléphone bébé (6 connexions au plus, poignée de main limitée à 10 s). Le parent est alors alerté de la coupure.
+- **Détection heuristique** (ADR 0010) : un babyphone n'est pas un dispositif médical ; l'application le rappelle et propose l'alerte « tout bruit ».
+- **Téléphone parent perdu** : retirer ce téléphone depuis le téléphone bébé coupe immédiatement son accès (local et NAS).
+- **Relais vers le réseau local** : pour que l'écoute en 4G fonctionne quelle que soit la box, le relais peut envoyer de l'UDP vers 192.168.0.0/16 et 10.0.0.0/8. Un téléphone appairé (et lui seul) pourrait s'en servir pour joindre un service UDP du réseau de la maison (ADR 0012).
+- **Pas d'épinglage du certificat du NAS** : volontaire (ADR 0009) ; un attaquant capable d'émettre un certificat valide n'obtient que des métadonnées.
+
+## À vérifier sur téléphones (non testable en CI)
+
+- [ ] Poignée de main TLS avec la clé Keystore sur Android 8, 9, 10+ et sur un téléphone avec StrongBox.
+- [ ] Refus effectif d'un téléphone non appairé (essai avec un troisième téléphone).
+- [ ] QR code expiré ou déjà utilisé refusé.
+- [ ] Retrait d'un parent : coupure immédiate en local et via le NAS.
+- [ ] Caméra : allumée seulement quand un parent demande la vidéo, éteinte ensuite.
+- [ ] Micro du parent : indicateur Android allumé seulement pendant « Parler ».
+
+Protocole complet : [test-terrain.md](test-terrain.md).

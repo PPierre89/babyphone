@@ -1,30 +1,72 @@
 package fr.penpenic.babyphone.feature.baby
 
+import fr.penpenic.babyphone.core.detection.SoundKind
+import fr.penpenic.babyphone.core.media.Soundscape
+import fr.penpenic.babyphone.feature.pairing.PairingPayload
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+/** Veilleuse affichée sur l'écran du téléphone bébé. */
+data class NightLight(val color: NightLightColor, val brightness: Float)
+
+enum class NightLightColor(val argb: Long) {
+    /** Ambre : la lumière qui perturbe le moins le sommeil. */
+    WARM(0xFFFF9A3C),
+    RED(0xFFE5483C),
+    BLUE(0xFF4A78D8),
+    GREEN(0xFF4CAF7A),
+    ;
+
+    companion object {
+        fun fromName(name: String?) = entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
+    }
+}
+
+/** Accès à distance (NAS) tel qu'affiché sur le téléphone bébé. */
+enum class RemoteStatus { DISABLED, CONNECTING, ONLINE, OFFLINE, REFUSED }
+
+data class BabySnapshot(
+    val running: Boolean = false,
+    val levelDbfs: Double = -120.0,
+    val lastDetectionAtMillis: Long? = null,
+    val lastDetectionKind: SoundKind? = null,
+    val localListeners: Int = 0,
+    val remoteListeners: Int = 0,
+    val address: String? = null,
+    /** QR code d'appairage affiché, ou null. */
+    val pairing: PairingPayload? = null,
+    /** Dernier appairage réussi : nom du parent (pour le message de confirmation). */
+    val pairedParentName: String? = null,
+    val pairingError: String? = null,
+    val lullaby: Soundscape? = null,
+    val lullabyEndsAtMillis: Long? = null,
+    val nightLight: NightLight? = null,
+    val remote: RemoteStatus = RemoteStatus.DISABLED,
+    val remoteDetail: String? = null,
+    val cameraOn: Boolean = false,
+)
 
 /** État de la surveillance, partagé entre le service et l'écran (même processus). */
 object BabyMonitorState {
-    private val _running = MutableStateFlow(false)
-    val running: StateFlow<Boolean> = _running.asStateFlow()
+    private val _snapshot = MutableStateFlow(BabySnapshot())
+    val snapshot: StateFlow<BabySnapshot> = _snapshot.asStateFlow()
 
-    private val _levelDbfs = MutableStateFlow(-120.0)
-    val levelDbfs: StateFlow<Double> = _levelDbfs.asStateFlow()
+    /** L'écran du téléphone bébé est-il au premier plan (la veilleuse n'est visible que dans ce cas) ? */
+    private val _screenVisible = MutableStateFlow(false)
+    val screenVisible: StateFlow<Boolean> = _screenVisible.asStateFlow()
 
-    private val _lastTriggerAtMillis = MutableStateFlow<Long?>(null)
-    val lastTriggerAtMillis: StateFlow<Long?> = _lastTriggerAtMillis.asStateFlow()
+    internal fun update(transform: (BabySnapshot) -> BabySnapshot) = _snapshot.update(transform)
 
-    internal fun setRunning(value: Boolean) {
-        _running.value = value
-        if (!value) _levelDbfs.value = -120.0
+    fun setScreenVisible(visible: Boolean) {
+        _screenVisible.value = visible
     }
 
-    internal fun setLevel(value: Double) {
-        _levelDbfs.value = value
-    }
+    /** Éteint la veilleuse depuis l'écran du bébé (appui). */
+    fun dismissNightLight() = _snapshot.update { it.copy(nightLight = null) }
 
-    internal fun triggered(atMillis: Long) {
-        _lastTriggerAtMillis.value = atMillis
+    internal fun reset() {
+        _snapshot.value = BabySnapshot()
     }
 }

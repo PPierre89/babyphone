@@ -9,3 +9,7 @@
     public static int v(...);
     public static int d(...);
 }
+
+# WebRTC : classes appelées depuis le code natif (JNI) par leur nom.
+-keep class org.webrtc.** { *; }
+-dontwarn org.webrtc.**

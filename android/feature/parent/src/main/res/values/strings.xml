@@ -1,7 +1,73 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="parent_title">Téléphone parent</string>
-    <string name="parent_no_device">Aucun téléphone bébé appairé.</string>
-    <string name="parent_pair">Appairer un téléphone bébé</string>
-    <string name="parent_coming_soon">L\'appairage par QR code arrive en phase 2.</string>
+    <string name="parent_listen">Écouter</string>
+    <string name="parent_watch">Veille</string>
+    <string name="parent_watch_help">« Veille » : seulement les alertes de pleurs, très économe en batterie et en données. Le son est à un geste.</string>
+    <string name="parent_baby_local">Wi-Fi de la maison</string>
+    <string name="parent_baby_remote">Wi-Fi de la maison, ou à distance via le NAS</string>
+    <string name="parent_pair_another">Appairer un téléphone bébé</string>
+    <string name="parent_stop">Arrêter</string>
+    <string name="parent_settings">Réglages</string>
+    <string name="parent_alerts_for">Me prévenir pour</string>
+    <string name="parent_filter_cry">Pleurs</string>
+    <string name="parent_filter_noise">Tout bruit</string>
+    <string name="parent_filter_none">Rien</string>
+    <string name="parent_my_name">Mon nom (vu par le téléphone bébé)</string>
+    <string name="parent_save">Enregistrer</string>
+    <string name="parent_paired_babies">Téléphones bébé appairés</string>
+    <string name="parent_forget">Oublier</string>
+
+    <string name="parent_pair_title">Appairage</string>
+    <string name="parent_pair_help">Sur le téléphone bébé, touchez « Appairer un parent », puis visez le QR code. Les deux téléphones doivent être sur le même Wi-Fi.</string>
+    <string name="parent_pair_working">Appairage en cours…</string>
+    <string name="parent_pair_done">Appairé avec %1$s.</string>
+    <string name="parent_continue">Continuer</string>
+    <string name="parent_retry">Réessayer</string>
+    <string name="parent_cancel">Annuler</string>
+
+    <string name="parent_status_connecting">Connexion…</string>
+    <string name="parent_status_watching">En veille, prêt à alerter</string>
+    <string name="parent_status_listening">À l\'écoute</string>
+    <string name="parent_status_reconnecting">Coupure, reconnexion…</string>
+    <string name="parent_status_unreachable">Téléphone bébé injoignable</string>
+    <string name="parent_crying_now">Pleurs en ce moment</string>
+    <string name="parent_path_local">Wi-Fi de la maison, chiffré de bout en bout</string>
+    <string name="parent_path_remote">À distance, connexion directe chiffrée</string>
+    <string name="parent_path_relay">À distance via le relais du NAS, chiffré de bout en bout</string>
+
+    <string name="parent_listen_now">Écouter maintenant</string>
+    <string name="parent_video">Vidéo</string>
+    <string name="parent_video_waiting">Caméra indisponible sur le téléphone bébé (autorisation refusée ou absente).</string>
+    <string name="parent_hold_to_talk">Maintenir pour parler</string>
+    <string name="parent_talking">Bébé vous entend…</string>
+    <string name="parent_night_light">Veilleuse</string>
+    <string name="parent_night_light_hidden">L\'écran du téléphone bébé est éteint : la veilleuse s\'affichera quand l\'application y sera ouverte.</string>
+    <string name="parent_lullaby">Berceuses et bruits apaisants</string>
+    <string name="parent_lullaby_playing">En cours : %1$s, jusqu\'à %2$s</string>
+    <string name="parent_stop_sound">Arrêter le son</string>
+    <string name="parent_detection_paused">La détection des pleurs est en pause pendant le son.</string>
+
+    <string name="parent_metric_duration">Durée</string>
+    <string name="parent_metric_latency">Latence estimée</string>
+    <string name="parent_metric_loss">Pertes</string>
+    <string name="parent_metric_interruptions">Coupures</string>
+    <string name="parent_metric_battery">Batterie du téléphone bébé</string>
+    <string name="parent_metric_alert">Dernière alerte</string>
+    <string name="parent_alert_kind_cry">pleurs à %1$s</string>
+    <string name="parent_alert_kind_noise">bruit à %1$s</string>
+    <string name="parent_charging">en charge</string>
+
+    <string name="parent_channel_name">Écoute du téléphone bébé</string>
+    <string name="parent_notification_title">Écoute en cours</string>
+    <string name="parent_notification_watch">Babyphone en veille</string>
+    <string name="parent_notification_text">Vous serez prévenu si bébé pleure.</string>
+    <string name="parent_alert_channel">Alertes du babyphone</string>
+    <string name="parent_alert_cry">Pleurs · %1$s</string>
+    <string name="parent_alert_noise">Bruit · %1$s</string>
+    <string name="parent_alert_text">Détecté à %1$s</string>
+    <string name="parent_lost_title">Téléphone bébé injoignable</string>
+    <string name="parent_lost_text">Plus de nouvelles depuis 30 secondes. Vérifiez le téléphone bébé et le Wi-Fi.</string>
+    <string name="parent_battery_title">Batterie faible du téléphone bébé</string>
+    <string name="parent_battery_text">%1$d %% et pas en charge : branchez-le.</string>
 </resources>

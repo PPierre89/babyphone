@@ -1,0 +1,66 @@
+# Protocole de test sur téléphones (bêta)
+
+À dérouler avec deux téléphones (idéalement un troisième pour les tests de sécurité) et, pour la partie à distance, le NAS installé. Cocher au fur et à mesure ; noter le modèle et la version d'Android de chaque téléphone.
+
+Le protocole du jalon G1 (8 h d'écoute, latence au clap) reste valable : [phase-1-test.md](phase-1-test.md).
+
+## 1. Installation et appairage
+
+- [ ] Installer le même APK sur les deux téléphones. Téléphone bébé : rôle « Téléphone bébé », autoriser micro, caméra, notifications. Téléphone parent : rôle « Téléphone parent ».
+- [ ] Bébé : « Démarrer la surveillance », puis « Appairer un parent » : un QR code s'affiche avec un compte à rebours de 2 minutes.
+- [ ] Parent : scanner le QR code → « Appairé avec … » en moins de 5 s.
+- [ ] Le nom du parent et une empreinte apparaissent dans « Téléphones parents appairés » côté bébé ; l'empreinte du bébé apparaît côté parent.
+- [ ] Rescanner le même QR code : refusé (usage unique).
+- [ ] Attendre l'expiration d'un nouveau QR code puis le scanner : refusé.
+
+## 2. Écoute et veille sur le Wi-Fi
+
+- [ ] « Écouter » : le son arrive en moins de 3 s, chemin « Wi-Fi de la maison ».
+- [ ] Redémarrer la box : l'écoute reprend seule (nouvelle adresse retrouvée par mDNS).
+- [ ] « Veille » : pas de son, statut « En veille, prêt à alerter ». « Écouter maintenant » : le son arrive.
+- [ ] Éteindre le Wi-Fi du téléphone bébé : alerte « injoignable » après 30 s environ.
+
+## 3. Détection et alertes
+
+Pour chaque réglage de sensibilité (faible, moyenne, élevée), téléphone bébé à 1,5 m de la source :
+
+| Son joué (vidéo de pleurs, voix, porte, aspirateur) | Alerte attendue | Faible | Moyenne | Élevée |
+| --- | --- | --- | --- | --- |
+| Pleurs de nourrisson | « Pleurs » | | | |
+| Conversation d'adultes | rien (filtre « Pleurs ») | | | |
+| Porte qui claque | rien (filtre « Pleurs ») / « Bruit » (filtre « Tout bruit ») | | | |
+| Aspirateur 10 s | « Bruit » | | | |
+
+- [ ] Le bouton « Écouter » de la notification d'alerte lance le son en mode veille.
+- [ ] Une seule notification pour une crise de pleurs de 20 s (délai de garde de 30 s).
+- [ ] Batterie du téléphone bébé sous 15 % et débranché : notification « Batterie faible ».
+
+## 4. Fonctions
+
+- [ ] Vidéo : l'image arrive en moins de 3 s ; la caméra du bébé s'éteint quand la vidéo est coupée.
+- [ ] Vidéo de nuit dans la chambre (lumière éteinte, veilleuse allumée) : noter la lisibilité.
+- [ ] « Maintenir pour parler » : la voix sort sur le téléphone bébé, sans écho chez le parent ; l'indicateur micro d'Android s'éteint au relâchement.
+- [ ] Veilleuse depuis le parent : s'allume si l'application est ouverte sur le téléphone bébé ; sinon le parent voit l'avertissement. Un appui sur l'écran du bébé l'éteint.
+- [ ] Berceuse depuis le parent et depuis le bébé : démarre, minuterie respectée, fondu final ; la détection reprend ensuite.
+
+## 5. À distance (NAS)
+
+- [ ] NAS installé selon `deploy/README.md` ; `https://<domaine>/healthz` répond `ok` en 4G.
+- [ ] Bébé : renseigner le domaine et le code d'enrôlement du journal → « Connecté au NAS ».
+- [ ] Ré-appairer le parent (pour qu'il reçoive l'adresse du NAS).
+- [ ] Parent en 4G (Wi-Fi coupé) : « Écouter » → chemin « À distance… » en moins de 10 s ; noter si c'est direct ou via le relais.
+- [ ] Alerte reçue en 4G, en veille, écran éteint, 30 minutes après le début.
+- [ ] Retirer le parent côté bébé : l'écoute à distance s'arrête immédiatement et ne reprend pas.
+
+## 6. Sécurité
+
+- [ ] Troisième téléphone avec l'application, rôle parent, non appairé : impossible d'écouter le bébé (rien ne s'affiche, aucune connexion acceptée).
+- [ ] Bébé : « Retirer » un parent pendant qu'il écoute en Wi-Fi : coupure immédiate.
+- [ ] Désinstaller puis réinstaller l'application parent : il faut ré-appairer.
+
+## 7. Endurance
+
+- [ ] Nuit complète en veille : batterie consommée par le téléphone parent ; aucune fausse alerte de coupure.
+- [ ] Nuit complète en écoute continue (téléphone parent branché) : nombre de coupures, latence en fin de nuit.
+
+Reporter les résultats dans une issue « Bêta – résultats » avec les modèles de téléphones.

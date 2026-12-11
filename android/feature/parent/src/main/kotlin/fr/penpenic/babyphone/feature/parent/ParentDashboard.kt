@@ -1,0 +1,270 @@
+package fr.penpenic.babyphone.feature.parent
+
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import fr.penpenic.babyphone.core.data.ListenMode
+import fr.penpenic.babyphone.core.media.Soundscape
+import fr.penpenic.babyphone.core.network.AlertPayload
+import fr.penpenic.babyphone.core.network.CommandPayload
+import fr.penpenic.babyphone.core.network.Transport
+import kotlinx.coroutines.delay
+import org.webrtc.EglBase
+import org.webrtc.RendererCommon
+import org.webrtc.SurfaceViewRenderer
+import org.webrtc.VideoTrack
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+internal fun ListeningDashboard(snapshot: ListenSnapshot) {
+    val context = LocalContext.current
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1_000)
+            now = System.currentTimeMillis()
+        }
+    }
+
+    StatusCard(snapshot)
+
+    val video = snapshot.video
+    val egl = ParentListenState.eglBase
+    if (video != null && egl != null) BabyVideo(video, egl)
+
+    val connected = snapshot.status == ListenStatus.LISTENING || snapshot.status == ListenStatus.WATCHING
+    if (connected) {
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (snapshot.mode == ListenMode.ALERTS_ONLY) {
+                    ToggleRow(stringResource(R.string.parent_listen_now), snapshot.listenNow) { ParentListenState.request(ParentRequest.ListenNow(it)) }
+                }
+                ToggleRow(stringResource(R.string.parent_video), snapshot.videoRequested) { ParentListenState.request(ParentRequest.Video(it)) }
+                if (snapshot.videoRequested && snapshot.baby?.camera == false && snapshot.video == null) {
+                    Text(stringResource(R.string.parent_video_waiting), style = MaterialTheme.typography.bodySmall)
+                }
+                if (snapshot.status == ListenStatus.LISTENING) TalkButton(snapshot.talking)
+            }
+        }
+        BabyControls(snapshot)
+    }
+
+    Metrics(snapshot, now)
+    OutlinedButton(onClick = { ParentListenService.stop(context) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.parent_stop)) }
+}
+
+@Composable
+private fun StatusCard(snapshot: ListenSnapshot) {
+    val statusText = when (snapshot.status) {
+        ListenStatus.CONNECTING -> stringResource(R.string.parent_status_connecting)
+        ListenStatus.WATCHING -> stringResource(R.string.parent_status_watching)
+        ListenStatus.LISTENING -> stringResource(R.string.parent_status_listening)
+        ListenStatus.RECONNECTING -> stringResource(R.string.parent_status_reconnecting)
+        ListenStatus.UNREACHABLE -> stringResource(R.string.parent_status_unreachable)
+        ListenStatus.IDLE -> ""
+    }
+    val alarming = snapshot.status == ListenStatus.UNREACHABLE
+    val crying = snapshot.lastAlert?.let { it.kind == AlertPayload.KIND_CRY && System.currentTimeMillis() - it.at < 60_000 } == true
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = when {
+            alarming -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+            crying -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
+            else -> CardDefaults.cardColors()
+        },
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(snapshot.babyName.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+            Text(statusText, style = MaterialTheme.typography.headlineSmall)
+            if (crying) Text(stringResource(R.string.parent_crying_now), style = MaterialTheme.typography.titleMedium)
+            snapshot.transport?.let { transport ->
+                Text(
+                    when {
+                        transport == Transport.LOCAL -> stringResource(R.string.parent_path_local)
+                        snapshot.relayed -> stringResource(R.string.parent_path_relay)
+                        else -> stringResource(R.string.parent_path_remote)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Text(label, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+/** Appui maintenu : le micro du parent ne s'ouvre que pendant l'appui, et le son de la chambre est coupé. */
+@Composable
+private fun TalkButton(talking: Boolean) {
+    val context = LocalContext.current
+    var granted by remember { mutableStateOf(hasPermission(context, Manifest.permission.RECORD_AUDIO)) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
+    LifecycleResumeEffect(Unit) {
+        onPauseOrDispose { ParentListenState.request(ParentRequest.Talk(false)) }
+    }
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = if (talking) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
+        modifier = Modifier.fillMaxWidth().height(56.dp).pointerInput(granted) {
+            detectTapGestures(
+                onPress = {
+                    if (!granted) {
+                        launcher.launch(Manifest.permission.RECORD_AUDIO)
+                        return@detectTapGestures
+                    }
+                    ParentListenState.request(ParentRequest.Talk(true))
+                    tryAwaitRelease()
+                    ParentListenState.request(ParentRequest.Talk(false))
+                },
+            )
+        },
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                stringResource(if (talking) R.string.parent_talking else R.string.parent_hold_to_talk),
+                color = if (talking) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BabyControls(snapshot: ListenSnapshot) {
+    val baby = snapshot.baby ?: return
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ToggleRow(stringResource(R.string.parent_night_light), baby.nightLight) { on ->
+                ParentListenState.request(ParentRequest.Command(CommandPayload(CommandPayload.NIGHT_LIGHT, on = on, color = "WARM", brightness = 0.25)))
+            }
+            if (!baby.screenVisible) Text(stringResource(R.string.parent_night_light_hidden), style = MaterialTheme.typography.bodySmall)
+
+            Text(stringResource(R.string.parent_lullaby), style = MaterialTheme.typography.bodyMedium)
+            val playing = Soundscape.fromName(baby.lullaby)
+            playing?.let {
+                val until = baby.lullabyEndsAtMillis?.let { at -> DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(at)) }.orEmpty()
+                Text(stringResource(R.string.parent_lullaby_playing, it.label, until), color = MaterialTheme.colorScheme.primary)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(Soundscape.PINK_NOISE, Soundscape.OCEAN, Soundscape.HEARTBEAT).forEach { scape ->
+                    FilterChip(
+                        selected = playing == scape,
+                        onClick = { ParentListenState.request(ParentRequest.Command(CommandPayload(CommandPayload.LULLABY, scape = scape.name, minutes = 30, volume = 0.5))) },
+                        label = { Text(scape.label) },
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(Soundscape.CLAIR_DE_LUNE, Soundscape.BRAHMS).forEach { scape ->
+                    FilterChip(
+                        selected = playing == scape,
+                        onClick = { ParentListenState.request(ParentRequest.Command(CommandPayload(CommandPayload.LULLABY, scape = scape.name, minutes = 15, volume = 0.5))) },
+                        label = { Text(scape.label) },
+                    )
+                }
+                if (playing != null) {
+                    FilterChip(
+                        selected = false,
+                        onClick = { ParentListenState.request(ParentRequest.Command(CommandPayload(CommandPayload.LULLABY, scape = null))) },
+                        label = { Text(stringResource(R.string.parent_stop_sound)) },
+                    )
+                }
+            }
+            if (baby.detectionPaused) Text(stringResource(R.string.parent_detection_paused), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun Metrics(snapshot: ListenSnapshot, now: Long) {
+    val dash = "—"
+    val baby = snapshot.baby
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Metric(stringResource(R.string.parent_metric_duration), snapshot.startedAtMillis?.let { formatDuration(now - it) } ?: dash)
+        Metric(stringResource(R.string.parent_metric_latency), snapshot.latencyMs?.let { "$it ms" } ?: dash)
+        Metric(stringResource(R.string.parent_metric_loss), snapshot.lossPercent?.let { String.format(Locale.FRANCE, "%.1f %%", it) } ?: dash)
+        Metric(stringResource(R.string.parent_metric_interruptions), snapshot.interruptions.toString())
+        Metric(
+            stringResource(R.string.parent_metric_battery),
+            baby?.battery?.let { level -> "$level %" + if (baby.charging == true) " · " + stringResource(R.string.parent_charging) else "" } ?: dash,
+        )
+        Metric(
+            stringResource(R.string.parent_metric_alert),
+            snapshot.lastAlert?.let {
+                val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it.at))
+                stringResource(if (it.kind == AlertPayload.KIND_CRY) R.string.parent_alert_kind_cry else R.string.parent_alert_kind_noise, time)
+            } ?: dash,
+        )
+    }
+}
+
+@Composable
+private fun Metric(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+        Text(value, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/** Image de la chambre, affichée avec le contexte OpenGL du moteur WebRTC. */
+@Composable
+private fun BabyVideo(track: VideoTrack, eglBase: EglBase) {
+    var renderer by remember { mutableStateOf<SurfaceViewRenderer?>(null) }
+    AndroidView(
+        factory = { ctx ->
+            SurfaceViewRenderer(ctx).apply {
+                init(eglBase.eglBaseContext, null)
+                setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
+                renderer = this
+            }
+        },
+        onRelease = { it.release() },
+        modifier = Modifier.fillMaxWidth().aspectRatio(4f / 3f),
+    )
+    DisposableEffect(track, renderer) {
+        val sink = renderer
+        sink?.let { track.addSink(it) }
+        onDispose { sink?.let { runCatching { track.removeSink(it) } } }
+    }
+}

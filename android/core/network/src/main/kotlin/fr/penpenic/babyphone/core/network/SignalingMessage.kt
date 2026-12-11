@@ -29,6 +29,25 @@ data class SignalingMessage(
         const val ALERT = "alert"
         const val STATUS = "status"
 
+        /** Fin de la session audio/vidéo ; la liaison (veille, alertes) reste ouverte. */
+        const val HANGUP = "hangup"
+
+        /** Commande du parent vers le bébé : veilleuse, berceuse… (voir [Commands]). */
+        const val COMMAND = "command"
+
+        // Signalisation locale uniquement (Wi-Fi, sans NAS)
+        const val PING = "ping"
+        const val PAIR_REQUEST = "pair_request"
+        const val PAIR_ACCEPT = "pair_accept"
+        const val PAIR_REJECT = "pair_reject"
+
+        // Authentification auprès du NAS
+        const val CHALLENGE = "challenge"
+        const val AUTH = "auth"
+        const val ENROLL = "enroll"
+        const val WELCOME = "welcome"
+        const val SYNC_DEVICES = "sync_devices"
+
         // Messages émis par le serveur
         const val PEERS = "peers"
         const val PEER_JOINED = "peer_joined"

@@ -2,10 +2,16 @@
 //
 // Il met en relation les téléphones d'une même famille et relaie leurs messages
 // WebRTC (offres, réponses, candidats ICE) et leurs alertes. Il ne voit jamais
-// l'audio ni la vidéo, et ne stocke rien sur disque.
+// l'audio ni la vidéo. Il ne conserve que les clés publiques des téléphones.
 //
-// Phase 0 : l'accès est limité à une liste de familles autorisées (ALLOWED_FAMILIES).
-// Phase 2 : chaque appareil s'authentifiera en signant un défi avec sa clé Keystore.
+// Tout-en-un pour un NAS : certificat HTTPS automatique (Let's Encrypt), relais TURN
+// intégré pour la 4G, mise à jour DuckDNS, secrets générés au premier lancement.
+//
+// Chaque appareil s'authentifie en signant un défi avec sa clé Keystore (ECDSA P-256).
+// Le téléphone bébé enrôle sa famille une fois, avec le code d'enrôlement du NAS, puis
+// déclare lui-même les téléphones parents qu'il a appairés par QR code.
+// Le contenu des messages est scellé de bout en bout par les téléphones : le serveur
+// ne voit que les types de messages et les identifiants d'appareils.
 package main
 
 import (
@@ -14,9 +20,12 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -27,34 +36,134 @@ import (
 // version est injectée au build : go build -ldflags "-X main.version=1.2.3".
 var version = "dev"
 
+// Config regroupe tous les réglages. Seul DOMAIN est utile en pratique : le reste a des valeurs
+// par défaut, et les secrets (code d'enrôlement, secret TURN) sont générés au premier lancement.
 type Config struct {
-	ListenAddr      string
-	AllowedFamilies map[string]bool
-	Limits          Limits
+	// ListenAddr : HTTP en clair, pour la sonde de santé ou un proxy inverse placé devant.
+	ListenAddr string
+	// Domain : nom public du NAS. S'il est renseigné, le serveur obtient lui-même son certificat
+	// Let's Encrypt (défi TLS-ALPN, port 443 seulement) et sert en HTTPS sur HTTPSAddr.
+	Domain    string
+	HTTPSAddr string
+	ACMEEmail string
+	// DuckDNSToken : si le domaine est en .duckdns.org, le serveur met lui-même à jour son adresse.
+	DuckDNSToken string
+	// PublicIP : adresse annoncée par le relais TURN. Vide : déduite du domaine (ou de DuckDNS).
+	PublicIP string
+	DataDir  string
+	// EnrollmentToken permet à un téléphone bébé de créer sa famille. Vide : enrôlement fermé.
+	EnrollmentToken string
+	EnrollmentFile  string // où le code généré est conservé ("" si fourni par l'environnement)
+	TURNSecret      string
+	TURNURLs        []string
+	// TURNListen : adresse UDP du relais intégré ; vide s'il est désactivé ou externe (coturn).
+	TURNListen   string
+	RelayMinPort int
+	RelayMaxPort int
+	TURNTTL      time.Duration
+	AuthTimeout  time.Duration
+	Limits       Limits
 }
 
+var domainPattern = regexp.MustCompile(`^(?i)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
+
+// configFromEnv lit l'environnement, sans toucher au disque (voir prepareSecrets).
 func configFromEnv() (Config, error) {
-	cfg := Config{ListenAddr: ":8080", AllowedFamilies: map[string]bool{}, Limits: DefaultLimits()}
+	cfg := Config{
+		ListenAddr:      ":8080",
+		HTTPSAddr:       ":8443",
+		Domain:          strings.ToLower(strings.TrimSpace(firstEnv("DOMAIN", "SIGNALING_DOMAIN"))),
+		ACMEEmail:       os.Getenv("ACME_EMAIL"),
+		DuckDNSToken:    strings.TrimSpace(os.Getenv("DUCKDNS_TOKEN")),
+		PublicIP:        strings.TrimSpace(os.Getenv("PUBLIC_IP")),
+		DataDir:         "/data",
+		EnrollmentToken: strings.TrimSpace(os.Getenv("ENROLLMENT_TOKEN")),
+		TURNSecret:      os.Getenv("TURN_SECRET"),
+		RelayMinPort:    49160,
+		RelayMaxPort:    49200,
+		TURNTTL:         24 * time.Hour,
+		AuthTimeout:     10 * time.Second,
+		Limits:          DefaultLimits(),
+	}
 	if v := os.Getenv("LISTEN_ADDR"); v != "" {
 		cfg.ListenAddr = v
 	}
-	for _, f := range strings.Split(os.Getenv("ALLOWED_FAMILIES"), ",") {
-		f = strings.TrimSpace(f)
-		if f == "" {
+	if v := os.Getenv("HTTPS_ADDR"); v != "" {
+		cfg.HTTPSAddr = v
+	}
+	if v := os.Getenv("DATA_DIR"); v != "" {
+		cfg.DataDir = v
+	}
+	if cfg.Domain != "" && !domainPattern.MatchString(cfg.Domain) {
+		return cfg, fmt.Errorf("DOMAIN invalide : %q (attendu par exemple monbebe.duckdns.org, sans https:// ni wss://)", cfg.Domain)
+	}
+	if cfg.DuckDNSToken != "" && !strings.HasSuffix(cfg.Domain, ".duckdns.org") {
+		return cfg, errors.New("DUCKDNS_TOKEN demande un DOMAIN en .duckdns.org")
+	}
+	if cfg.PublicIP != "" {
+		if ip := net.ParseIP(cfg.PublicIP); ip == nil || ip.To4() == nil {
+			return cfg, fmt.Errorf("PUBLIC_IP invalide : %q", cfg.PublicIP)
+		}
+	}
+	if cfg.EnrollmentToken != "" && len(normalizeCode(cfg.EnrollmentToken)) < 16 {
+		return cfg, errors.New("ENROLLMENT_TOKEN doit faire au moins 16 caractères (ou laissez-le vide : un code est généré)")
+	}
+	if closed, _ := strconv.ParseBool(os.Getenv("ENROLLMENT_CLOSED")); closed {
+		cfg.EnrollmentToken = ""
+	} else if cfg.EnrollmentToken == "" {
+		cfg.EnrollmentFile = "enrollment-code.txt"
+	}
+	if v := os.Getenv("RELAY_PORTS"); v != "" {
+		min, max, ok := strings.Cut(v, "-")
+		lo, err1 := strconv.Atoi(min)
+		hi, err2 := strconv.Atoi(max)
+		if !ok || err1 != nil || err2 != nil || lo < 1024 || hi > 65535 || hi < lo {
+			return cfg, fmt.Errorf("RELAY_PORTS invalide : %q (attendu par exemple 49160-49200)", v)
+		}
+		cfg.RelayMinPort, cfg.RelayMaxPort = lo, hi
+	}
+
+	// Relais TURN : externe (TURN_URLS, ex. coturn), intégré (par défaut avec un domaine), ou aucun.
+	for _, u := range strings.Split(os.Getenv("TURN_URLS"), ",") {
+		u = strings.TrimSpace(u)
+		if u == "" {
 			continue
 		}
-		if !validID(f) {
-			return cfg, fmt.Errorf("identifiant de famille invalide dans ALLOWED_FAMILIES : %q", f)
+		if !strings.HasPrefix(u, "stun:") && !strings.HasPrefix(u, "turn:") && !strings.HasPrefix(u, "turns:") {
+			return cfg, fmt.Errorf("adresse invalide dans TURN_URLS : %q", u)
 		}
-		cfg.AllowedFamilies[f] = true
+		cfg.TURNURLs = append(cfg.TURNURLs, u)
 	}
-	if len(cfg.AllowedFamilies) == 0 {
-		return cfg, errors.New("ALLOWED_FAMILIES est obligatoire tant que l'authentification des appareils (phase 2) n'existe pas")
+	if len(cfg.TURNURLs) > 0 && cfg.TURNSecret == "" {
+		return cfg, errors.New("TURN_SECRET est obligatoire quand TURN_URLS est renseigné")
+	}
+	if off, _ := strconv.ParseBool(os.Getenv("TURN_DISABLED")); len(cfg.TURNURLs) == 0 && cfg.Domain != "" && !off {
+		port := 3478
+		if v := os.Getenv("TURN_PORT"); v != "" {
+			p, err := strconv.Atoi(v)
+			if err != nil || p < 1 || p > 65535 {
+				return cfg, fmt.Errorf("TURN_PORT invalide : %q", v)
+			}
+			port = p
+		}
+		cfg.TURNListen = fmt.Sprintf(":%d", port)
+		cfg.TURNURLs = []string{
+			fmt.Sprintf("stun:%s:%d", cfg.Domain, port),
+			fmt.Sprintf("turn:%s:%d?transport=udp", cfg.Domain, port),
+		}
 	}
 	return cfg, nil
 }
 
-// NewHandler expose /healthz et /ws.
+func firstEnv(names ...string) string {
+	for _, n := range names {
+		if v := os.Getenv(n); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
 func NewHandler(cfg Config, hub *Hub) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -66,10 +175,6 @@ func NewHandler(cfg Config, hub *Hub) http.Handler {
 		device := r.URL.Query().Get("device")
 		if !validID(family) || !validID(device) {
 			http.Error(w, "identifiants invalides", http.StatusBadRequest)
-			return
-		}
-		if !cfg.AllowedFamilies[family] {
-			http.Error(w, "famille non autorisée", http.StatusForbidden)
 			return
 		}
 		// Les clients sont des applications Android, pas des navigateurs : pas d'en-tête Origin
@@ -131,26 +236,76 @@ func main() {
 		log.Error("configuration invalide", "error", err)
 		os.Exit(1)
 	}
+	if err := prepareSecrets(&cfg); err != nil {
+		log.Error("secrets illisibles ou impossibles à créer", "error", err, "dossier", cfg.DataDir)
+		os.Exit(1)
+	}
 
-	srv := &http.Server{
-		Addr:              cfg.ListenAddr,
-		Handler:           NewHandler(cfg, NewHub(cfg.Limits, log)),
-		ReadHeaderTimeout: 5 * time.Second,
-		MaxHeaderBytes:    8 << 10,
+	store, err := OpenStore(cfg.DataDir)
+	if err != nil {
+		log.Error("lecture des familles impossible", "error", err)
+		os.Exit(1)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	handler := NewHandler(cfg, NewHub(cfg, store, log))
+	servers := []*http.Server{{
+		Addr:              cfg.ListenAddr,
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		MaxHeaderBytes:    8 << 10,
+	}}
+
+	public := &publicAddress{}
+	if cfg.Domain != "" {
+		https, manager := httpsServer(cfg, handler)
+		servers = append(servers, https)
+		go watchPublicAddress(ctx, cfg, public, log)
+		go warmCertificate(ctx, cfg, manager, log)
+	}
+	if cfg.TURNListen != "" {
+		relay, err := startTURN(cfg, public, log)
+		if err != nil {
+			log.Error("relais TURN impossible à démarrer", "error", err, "addr", cfg.TURNListen)
+			os.Exit(1)
+		}
+		defer relay.Close()
+	}
+
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_ = srv.Shutdown(shutdown)
+		for _, srv := range servers {
+			_ = srv.Shutdown(shutdown)
+		}
 	}()
 
-	log.Info("serveur de signalisation démarré", "version", version, "addr", cfg.ListenAddr, "families", len(cfg.AllowedFamilies))
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		log.Error("arrêt sur erreur", "error", err)
-		os.Exit(1)
+	log.Info("serveur démarré", "version", version, "http", cfg.ListenAddr, "domaine", cfg.Domain,
+		"https", cfg.Domain != "", "turn_integre", cfg.TURNListen != "", "enrolement", cfg.EnrollmentToken != "")
+	printBanner(os.Stdout, cfg)
+
+	errs := make(chan error, len(servers))
+	for _, srv := range servers {
+		go func(srv *http.Server) {
+			var err error
+			if srv.TLSConfig != nil {
+				err = srv.ListenAndServeTLS("", "")
+			} else {
+				err = srv.ListenAndServe()
+			}
+			if errors.Is(err, http.ErrServerClosed) {
+				err = nil
+			}
+			errs <- err
+		}(srv)
+	}
+	for range servers {
+		if err := <-errs; err != nil {
+			log.Error("arrêt sur erreur", "error", err)
+			os.Exit(1)
+		}
 	}
 }

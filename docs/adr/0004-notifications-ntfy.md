@@ -1,6 +1,6 @@
 # ADR 0004 — Notifications auto-hébergées avec ntfy plutôt que Firebase
 
-- Statut : accepté, à réévaluer en phase 3
+- Statut : remplacé par l'[ADR 0009](0009-acces-distant.md)
 - Date : 2026-11-20
 
 ## Contexte
