@@ -1,6 +1,5 @@
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.serialization)
 }
 
@@ -12,7 +11,7 @@ dependencies {
     api(project(":core:crypto"))
     api(libs.kotlinx.serialization.json)
     api(libs.kotlinx.coroutines.android)
-    implementation(libs.okhttp)
+    api(libs.okhttp) // apparaît dans le constructeur de RemoteSignaling (client injectable pour les tests)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 }

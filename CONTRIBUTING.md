@@ -47,10 +47,10 @@ docker compose -f deploy/docker-compose.yml config -q
 | --- | --- | --- |
 | `android.yml` | `android/**` modifié | Lint, tests unitaires, APK debug téléchargeable ; build release (R8) sur `main` uniquement |
 | `server.yml` | `server/**` ou `deploy/**` modifié | `gofmt`, `go vet`, tests avec détecteur de concurrence et couverture, `govulncheck`, image Docker (arm64 en plus sur `main`, publiée sous le tag `edge`), `docker compose` valide |
-| `pr.yml` | Toute PR | Format du titre, étiquette |
-| `release.yml` | Tag `v*` | Voir [docs/RELEASING.md](docs/RELEASING.md) |
+| `pr.yml` | Toute PR | Format du titre, étiquette, effet sur la version, tests du calcul de version |
+| `release.yml` | Fusion sur `main`, tag `v*` ou bouton *Run workflow* | Calcule la version d'après les titres des PR, pose le tag, publie APK, image et notes : voir [docs/RELEASING.md](docs/RELEASING.md) |
 
-Les actions GitHub sont **épinglées par empreinte de commit** (et non par tag, qui peut être déplacé) ; Dependabot les met à jour chaque semaine avec les dépendances Gradle, Go et Docker.
+Les actions GitHub sont **épinglées par empreinte de commit** (et non par tag, qui peut être déplacé) ; Dependabot les met à jour chaque semaine avec les dépendances Gradle, Go et Docker, en une PR groupée par écosystème (les bibliothèques Android dépendent les unes des autres).
 
 ## Règles du code
 

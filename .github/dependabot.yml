@@ -1,4 +1,6 @@
 version: 2
+# Une seule PR par écosystème et par semaine : les bibliothèques Android (Kotlin, AGP, Compose…)
+# dépendent les unes des autres et cassaient la compilation quand elles arrivaient séparément.
 updates:
   - package-ecosystem: gradle
     directory: /android
@@ -8,10 +10,8 @@ updates:
       prefix: chore
       include: scope
     groups:
-      androidx:
-        patterns: ["androidx.*"]
-      kotlin:
-        patterns: ["org.jetbrains.kotlin*", "com.google.devtools.ksp*"]
+      android:
+        patterns: ["*"]
 
   - package-ecosystem: gomod
     directory: /server/signaling
@@ -20,6 +20,9 @@ updates:
     commit-message:
       prefix: chore
       include: scope
+    groups:
+      go:
+        patterns: ["*"]
 
   - package-ecosystem: docker
     directories: ["/server/signaling"]
@@ -44,3 +47,6 @@ updates:
     commit-message:
       prefix: chore
       include: scope
+    groups:
+      actions:
+        patterns: ["*"]

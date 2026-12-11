@@ -45,7 +45,7 @@ Guide d'utilisation : [docs/guide-utilisateur.md](docs/guide-utilisateur.md).
 ## Structure
 
 ```
-android/                 Application Android (Kotlin, Jetpack Compose, Hilt)
+android/                 Application Android (Kotlin, Jetpack Compose)
 ├── app/                 Point d'entrée, thème, choix du rôle
 ├── core/crypto/         Clé d'appareil et clés de lien (Android Keystore), preuve d'appairage, AES-GCM
 ├── core/data/           Appairages et réglages (DataStore, jamais sauvegardés dans le cloud)
@@ -67,7 +67,7 @@ Télécharger la dernière version sur la page [Releases](https://github.com/PPi
 - `babyphone-X.Y.Z.apk` sur les deux téléphones (autoriser l'installation depuis cette source) ;
 - sur le NAS (facultatif, pour écouter hors de la maison) : un seul conteneur à coller dans Docker, guide pas à pas pour UGOS Pro dans [deploy/README.md](deploy/README.md).
 
-Chaque release est signée et accompagnée d'empreintes et d'attestations de provenance : voir [SECURITY.md](SECURITY.md#vérifier-ce-que-vous-installez).
+Une version est publiée automatiquement à chaque fusion d'une nouveauté ou d'un correctif ; la version installée s'affiche en haut de l'application. Chaque release est signée et accompagnée d'empreintes et d'attestations de provenance : voir [SECURITY.md](SECURITY.md#vérifier-ce-que-vous-installez).
 
 ## Développer
 
@@ -141,3 +141,4 @@ Modèle de menace, mesures et résultats de l'audit : [docs/securite.md](docs/se
 - [0012 — Un seul conteneur sur le NAS](docs/adr/0012-serveur-tout-en-un.md)
 - [0013 — Interface d'administration du NAS](docs/adr/0013-administration-nas.md)
 - [0014 — Seuil adaptatif, indicateur de bruit, anti-écho et écran du téléphone bébé](docs/adr/0014-detection-adaptative-echo-veille.md)
+- [0015 — Versions publiées automatiquement à chaque fusion](docs/adr/0015-versions-automatiques.md)

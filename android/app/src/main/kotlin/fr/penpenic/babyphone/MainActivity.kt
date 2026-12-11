@@ -5,6 +5,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,10 +28,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dagger.hilt.android.AndroidEntryPoint
 import fr.penpenic.babyphone.feature.baby.BabyMonitorService
 import fr.penpenic.babyphone.feature.baby.BabyScreen
 import fr.penpenic.babyphone.feature.parent.ParentListenService
@@ -37,12 +39,14 @@ import fr.penpenic.babyphone.feature.parent.ParentScreen
 import fr.penpenic.babyphone.role.Role
 import fr.penpenic.babyphone.role.RoleSelectionScreen
 import fr.penpenic.babyphone.role.RoleUiState
+import fr.penpenic.babyphone.role.RoleRepository
 import fr.penpenic.babyphone.role.RoleViewModel
 
-@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
-    private val roleViewModel: RoleViewModel by viewModels()
+    private val roleViewModel: RoleViewModel by viewModels {
+        viewModelFactory { initializer { RoleViewModel(RoleRepository(applicationContext)) } }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -128,7 +132,16 @@ private fun BabyphoneRoot(state: RoleUiState, onRoleChosen: (Role?) -> Unit) {
 
 @Composable
 private fun ChangeRole(onClick: () -> Unit) {
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopEnd) {
-        TextButton(onClick = onClick) { Text(stringResource(R.string.role_change), style = MaterialTheme.typography.labelMedium) }
+    Box(Modifier.fillMaxWidth()) {
+        // Version installée : à comparer avec la dernière release GitHub et avec l'autre téléphone.
+        Text(
+            stringResource(R.string.app_version, BuildConfig.VERSION_NAME),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.align(Alignment.CenterStart).padding(start = 16.dp),
+        )
+        TextButton(onClick = onClick, modifier = Modifier.align(Alignment.TopEnd)) {
+            Text(stringResource(R.string.role_change), style = MaterialTheme.typography.labelMedium)
+        }
     }
 }

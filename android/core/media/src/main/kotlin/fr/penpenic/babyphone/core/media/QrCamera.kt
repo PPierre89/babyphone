@@ -46,7 +46,7 @@ class QrCamera(context: Context, private val onLuma: (luma: ByteArray, width: In
 
     fun stop() {
         capturer?.let {
-            runCatching { it.stopCapture() }
+            val _ = runCatching { it.stopCapture() }
             it.dispose()
         }
         helper?.dispose()

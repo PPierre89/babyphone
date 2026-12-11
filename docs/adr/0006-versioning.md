@@ -1,6 +1,6 @@
 # ADR 0006 — Une seule version pour tout le projet, issue du tag git
 
-- Statut : accepté
+- Statut : accepté, complété par l'[ADR 0015](0015-versions-automatiques.md) (le tag est désormais posé automatiquement)
 - Date : 2026-11-20
 
 ## Contexte

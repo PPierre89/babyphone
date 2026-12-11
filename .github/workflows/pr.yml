@@ -40,8 +40,27 @@ jobs:
             docs) label="documentation" ;;
             *) label="maintenance" ;;
           esac
+          case "$type" in
+            feat) effect="version mineure (0.X.0)" ;;
+            fix|sec|perf|revert) effect="version corrective (0.0.X)" ;;
+            *) effect="aucune version publiée" ;;
+          esac
+          [ -n "$breaking" ] && effect="version incompatible"
+          echo "::notice::À la fusion : $effect (docs/RELEASING.md)"
+          echo "À la fusion : **$effect**" >> "$GITHUB_STEP_SUMMARY"
           # Les PR venant d'un fork n'ont qu'un jeton en lecture : on ne fait que vérifier.
           [ "$SAME_REPO" = "true" ] || exit 0
           gh api "repos/$REPO/issues/$PR/labels" -f "labels[]=$label" --silent
           [ -n "$breaking" ] && gh api "repos/$REPO/issues/$PR/labels" -f "labels[]=incompatible" --silent
           exit 0
+
+  # Calcul automatique des numéros de version (scripts/next-version.sh, ADR 0015).
+  versions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Tests du calcul de version
+        run: scripts/next-version-test.sh

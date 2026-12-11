@@ -58,7 +58,7 @@ class LanSignalingServer(
     }
 
     fun stop() {
-        runCatching { serverSocket?.close() }
+        val _ = runCatching { serverSocket?.close() }
         acceptJob?.cancel()
         serverSocket = null
     }
@@ -71,7 +71,7 @@ class LanSignalingServer(
                 return
             }
             if (!isAllowed(client.inetAddress) || active.get() >= maxConnections) {
-                runCatching { client.close() }
+                val _ = runCatching { client.close() }
                 continue
             }
             active.incrementAndGet()
@@ -88,7 +88,7 @@ class LanSignalingServer(
             socket.soTimeout = 0
             LanConnection(socket, id, key, scope, heartbeat, timeout)
         } catch (e: IOException) {
-            runCatching { socket.close() }
+            val _ = runCatching { socket.close() }
             active.decrementAndGet()
             return
         }
@@ -132,7 +132,7 @@ object LanSignalingClient {
             socket.soTimeout = 0
             return LanConnection(socket, peerId, PinnedTls.peerPublicKey(socket), scope, heartbeat, timeout)
         } catch (e: IOException) {
-            runCatching { raw.close() }
+            val _ = runCatching { raw.close() }
             throw e
         }
     }

@@ -49,7 +49,7 @@ internal class LullabyPlayer(private val scope: CoroutineScope, private val onFi
                     track.write(chunk, 0, chunk.size)
                 }
             } finally {
-                runCatching { track.stop() }
+                val _ = runCatching { track.stop() }
                 track.release()
                 if (finished) onFinished()
             }

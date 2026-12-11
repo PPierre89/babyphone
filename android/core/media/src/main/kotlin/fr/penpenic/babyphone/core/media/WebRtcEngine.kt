@@ -119,7 +119,7 @@ class WebRtcEngine(
         val track: VideoTrack,
     ) {
         fun close() {
-            runCatching { capturer.stopCapture() }
+            val _ = runCatching { capturer.stopCapture() }
             capturer.dispose()
             track.dispose()
             source.dispose()
