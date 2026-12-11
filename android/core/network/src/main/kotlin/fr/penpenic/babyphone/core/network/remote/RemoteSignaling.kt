@@ -199,7 +199,7 @@ class RemoteSignaling(
         private const val NORMAL_CLOSURE = 1000
         private const val REFUSED_RETRY_MS = 60_000L
         private val BACKOFF_MS = longArrayOf(1_000, 2_000, 5_000, 10_000, 30_000)
-        private val REFUSAL_CODES = setOf("unauthorized", "unknown_device", "enrollment_refused", "family_exists")
+        private val REFUSAL_CODES = setOf("unauthorized", "unknown_device", "enrollment_refused", "family_exists", "blocked")
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .pingInterval(15, TimeUnit.SECONDS)

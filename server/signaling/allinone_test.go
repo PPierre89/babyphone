@@ -31,23 +31,65 @@ func TestEnrollmentCodeFormat(t *testing.T) {
 
 func TestSecretsAreGeneratedOnceAndKept(t *testing.T) {
 	dir := t.TempDir()
-	cfg := Config{DataDir: dir, EnrollmentFile: "enrollment-code.txt", TURNListen: ":3478"}
+	cfg := Config{DataDir: dir, TURNListen: ":3478"}
 	if err := prepareSecrets(&cfg); err != nil {
 		t.Fatal(err)
 	}
-	if cfg.EnrollmentToken == "" || cfg.TURNSecret == "" {
-		t.Fatalf("secrets absents : %+v", cfg)
+	enroll, err := NewEnrollment(dir, "", false)
+	if err != nil {
+		t.Fatal(err)
 	}
-	info, err := os.Stat(filepath.Join(dir, "turn-secret.txt"))
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("droits du secret : %v %v", err, info)
+	code, open, fixed := enroll.Snapshot()
+	if code == "" || !open || fixed || cfg.TURNSecret == "" {
+		t.Fatalf("secrets absents : %q %v %v %+v", code, open, fixed, cfg)
 	}
-	again := Config{DataDir: dir, EnrollmentFile: "enrollment-code.txt", TURNListen: ":3478"}
+	for _, name := range []string{"turn-secret.txt", "enrollment.json"} {
+		info, err := os.Stat(filepath.Join(dir, name))
+		if err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatalf("droits de %s : %v %v", name, err, info)
+		}
+	}
+	again := Config{DataDir: dir, TURNListen: ":3478"}
 	if err := prepareSecrets(&again); err != nil {
 		t.Fatal(err)
 	}
-	if again.EnrollmentToken != cfg.EnrollmentToken || again.TURNSecret != cfg.TURNSecret {
+	enroll2, _ := NewEnrollment(dir, "", false)
+	if code2, _, _ := enroll2.Snapshot(); code2 != code || again.TURNSecret != cfg.TURNSecret {
 		t.Fatal("les secrets doivent survivre à un redémarrage")
+	}
+}
+
+func TestEnrollmentStateChanges(t *testing.T) {
+	dir := t.TempDir()
+	// Reprise du code de la version précédente.
+	if err := os.WriteFile(filepath.Join(dir, "enrollment-code.txt"), []byte("ANCIEN-CODE-0000-1111\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e, err := NewEnrollment(dir, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !e.Accepts("ancien code 0000 1111") {
+		t.Fatal("le code de la version précédente doit être repris")
+	}
+	if err := e.Regenerate(); err != nil || e.Accepts("ANCIEN-CODE-0000-1111") {
+		t.Fatalf("l'ancien code doit être refusé après renouvellement : %v", err)
+	}
+	code, _, _ := e.Snapshot()
+	if err := e.SetOpen(false); err != nil || e.Accepts(code) {
+		t.Fatal("un enrôlement fermé refuse même le bon code")
+	}
+	reloaded, _ := NewEnrollment(dir, "", false)
+	if c, open, _ := reloaded.Snapshot(); c != code || open {
+		t.Fatal("l'état doit survivre à un redémarrage")
+	}
+	fixed, _ := NewEnrollment(dir, "CODE-IMPOSE-PAR-ENV-123", false)
+	if err := fixed.Regenerate(); err == nil {
+		t.Fatal("un code imposé par l'environnement ne se renouvelle pas")
+	}
+	data, _ := os.ReadFile(filepath.Join(dir, "enrollment.json"))
+	if strings.Contains(string(data), "IMPOSE") {
+		t.Fatal("un code imposé par l'environnement n'est pas recopié sur disque")
 	}
 }
 
@@ -58,7 +100,7 @@ func TestConfigWithDomainOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Domain != "monbebe.duckdns.org" || cfg.TURNListen != ":3478" || cfg.EnrollmentFile == "" {
+	if cfg.Domain != "monbebe.duckdns.org" || cfg.TURNListen != ":3478" || cfg.EnrollmentClosed || cfg.AdminAddr != ":8081" {
 		t.Fatalf("configuration inattendue : %+v", cfg)
 	}
 	want := []string{"stun:monbebe.duckdns.org:3478", "turn:monbebe.duckdns.org:3478?transport=udp"}
@@ -82,7 +124,7 @@ func TestConfigWithDomainOnly(t *testing.T) {
 	t.Setenv("RELAY_PORTS", "50000-50010")
 	t.Setenv("ENROLLMENT_CLOSED", "true")
 	cfg, err = configFromEnv()
-	if err != nil || cfg.RelayMinPort != 50000 || cfg.EnrollmentToken != "" || cfg.EnrollmentFile != "" {
+	if err != nil || cfg.RelayMinPort != 50000 || !cfg.EnrollmentClosed {
 		t.Fatalf("plage ou enrôlement fermé : %v %+v", err, cfg)
 	}
 	t.Setenv("TURN_DISABLED", "true")
@@ -164,7 +206,7 @@ func TestEmbeddedTURNAllocation(t *testing.T) {
 	}
 	cfg.TURNListen = probe.LocalAddr().String()
 	_ = probe.Close()
-	server, err := startTURN(cfg, public, logger)
+	server, _, err := startTURN(cfg, public, logger)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,8 +255,9 @@ func TestEmbeddedTURNAllocation(t *testing.T) {
 
 func TestBanner(t *testing.T) {
 	var out bytes.Buffer
-	printBanner(&out, Config{Domain: "monbebe.duckdns.org", EnrollmentToken: "7KQ4M-2XDPA", TURNListen: ":3478", RelayMinPort: 49160, RelayMaxPort: 49200})
-	for _, want := range []string{"monbebe.duckdns.org", "7KQ4M-2XDPA", "49160-49200"} {
+	printBanner(&out, Config{Domain: "monbebe.duckdns.org", TURNListen: ":3478", RelayMinPort: 49160, RelayMaxPort: 49200},
+		bannerInfo{Code: "7KQ4M-2XDPA", Open: true, AdminAddr: ":8081", AdminPassword: "MOT-DE-PASSE", AdminFingerprint: "AB:CD"})
+	for _, want := range []string{"monbebe.duckdns.org", "7KQ4M-2XDPA", "49160-49200", ":8081", "MOT-DE-PASSE", "AB:CD"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("bannière sans %q :\n%s", want, out.String())
 		}

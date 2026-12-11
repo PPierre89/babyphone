@@ -74,13 +74,6 @@ func prepareSecrets(cfg *Config) error {
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return err
 	}
-	if cfg.EnrollmentFile != "" {
-		code, err := loadOrCreate(cfg.DataDir, cfg.EnrollmentFile, newEnrollmentCode)
-		if err != nil {
-			return err
-		}
-		cfg.EnrollmentToken = code
-	}
 	if cfg.TURNListen != "" && cfg.TURNSecret == "" {
 		secret, err := loadOrCreate(cfg.DataDir, "turn-secret.txt", func() string { return b64.EncodeToString(randomBytes(32)) })
 		if err != nil {
@@ -91,8 +84,18 @@ func prepareSecrets(cfg *Config) error {
 	return nil
 }
 
-// printBanner affiche, lisiblement dans le journal du conteneur, ce qu'il faut saisir sur le téléphone bébé.
-func printBanner(w io.Writer, cfg Config) {
+// bannerInfo rassemble ce qu'affiche la bannière de démarrage.
+type bannerInfo struct {
+	Code             string
+	Open             bool
+	AdminAddr        string // "" si l'administration est désactivée
+	AdminPassword    string // mot de passe initial, tant qu'il n'a pas été changé
+	AdminFingerprint string
+}
+
+// printBanner affiche, lisiblement dans le journal du conteneur, ce qu'il faut saisir sur le téléphone bébé
+// et comment ouvrir l'administration.
+func printBanner(w io.Writer, cfg Config, info bannerInfo) {
 	line := strings.Repeat("=", 64)
 	fmt.Fprintln(w, line)
 	fmt.Fprintln(w, " Babyphone : serveur prêt (version "+version+")")
@@ -101,13 +104,21 @@ func printBanner(w io.Writer, cfg Config) {
 	} else {
 		fmt.Fprintln(w, " Aucun DOMAIN : HTTP seulement sur "+cfg.ListenAddr+" (à placer derrière un proxy HTTPS)")
 	}
-	if cfg.EnrollmentToken != "" {
-		fmt.Fprintln(w, " Code d'enrôlement                      : "+cfg.EnrollmentToken)
+	if info.Open {
+		fmt.Fprintln(w, " Code d'enrôlement                      : "+info.Code)
 	} else {
-		fmt.Fprintln(w, " Enrôlement fermé (ENROLLMENT_CLOSED)")
+		fmt.Fprintln(w, " Enrôlement fermé (à rouvrir dans l'administration)")
 	}
 	if cfg.TURNListen != "" {
 		fmt.Fprintf(w, " Relais 4G : UDP %s et %d-%d à rediriger sur la box\n", strings.TrimPrefix(cfg.TURNListen, ":"), cfg.RelayMinPort, cfg.RelayMaxPort)
+	}
+	if info.AdminAddr != "" {
+		fmt.Fprintf(w, " Administration (Wi-Fi de la maison uniquement) : https://<adresse IP du NAS>:%s\n", strings.TrimPrefix(info.AdminAddr, ":"))
+		if info.AdminPassword != "" {
+			fmt.Fprintln(w, " Mot de passe initial de l'administration : "+info.AdminPassword)
+		}
+		fmt.Fprintln(w, " Empreinte du certificat de l'administration :")
+		fmt.Fprintln(w, "   "+info.AdminFingerprint)
 	}
 	fmt.Fprintln(w, line)
 }

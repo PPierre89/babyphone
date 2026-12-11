@@ -235,7 +235,7 @@ class BabyMonitorService : LifecycleService() {
         val parents = cfg.parents.map { it.id }.toSet()
         links.entries.filter { it.value.peerId !in parents && !it.value.peerId.startsWith(PAIRING_PREFIX) }.forEach { it.value.close() }
         restartRemote(cfg)
-        if (previous != null && previous.parents != cfg.parents) syncRemoteDevices()
+        if (previous != null && (previous.parents != cfg.parents || previous.deviceName != cfg.deviceName)) syncRemoteDevices()
         broadcastStatus()
     }
 
@@ -474,6 +474,8 @@ class BabyMonitorService : LifecycleService() {
             SignalingMessage(
                 type = SignalingMessage.SYNC_DEVICES,
                 payload = buildJsonObject {
+                    // Les noms servent seulement à l'administration du NAS (« Chambre », « Pierre »).
+                    put("ownerName", JsonPrimitive(config?.deviceName.orEmpty()))
                     put(
                         "devices",
                         JsonArray(
@@ -481,6 +483,7 @@ class BabyMonitorService : LifecycleService() {
                                 buildJsonObject {
                                     put("id", JsonPrimitive(p.id))
                                     put("publicKey", JsonPrimitive(p.publicKey))
+                                    put("name", JsonPrimitive(p.name))
                                 }
                             },
                         ),

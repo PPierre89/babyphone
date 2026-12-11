@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -73,15 +74,28 @@ func testConfig(t *testing.T, limits Limits) Config {
 
 func testLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
-func newTestServer(t *testing.T, cfg Config) (*httptest.Server, *Store) {
+// newTestRuntime démarre la signalisation (sans TLS ni relais) et renvoie de quoi piloter l'administration.
+func newTestRuntime(t *testing.T, cfg Config) (*httptest.Server, *Runtime) {
 	t.Helper()
 	store, err := OpenStore(cfg.DataDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(NewHandler(cfg, NewHub(cfg, store, testLogger())))
+	enroll, err := NewEnrollment(cfg.DataDir, cfg.EnrollmentToken, cfg.EnrollmentClosed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := NewEventLog(100)
+	hub := NewHub(cfg, store, enroll, events, testLogger())
+	srv := httptest.NewServer(NewHandler(cfg, hub))
 	t.Cleanup(srv.Close)
-	return srv, store
+	return srv, &Runtime{cfg: cfg, started: time.Now(), public: &publicAddress{}, hub: hub, store: store, enroll: enroll, events: events}
+}
+
+func newTestServer(t *testing.T, cfg Config) (*httptest.Server, *Store) {
+	t.Helper()
+	srv, rt := newTestRuntime(t, cfg)
+	return srv, rt.store
 }
 
 func dialRaw(t *testing.T, srv *httptest.Server, fam, id string) *websocket.Conn {
@@ -169,7 +183,8 @@ func familyOnline(t *testing.T, srv *httptest.Server) (*websocket.Conn, *websock
 		t.Fatalf("enrôlement refusé : %s %s", welcome.Type, welcome.Payload)
 	}
 	write(t, bc, Message{Type: "sync_devices", Payload: payload(map[string]any{
-		"devices": []map[string]string{{"id": p.id, "publicKey": p.publicKey(t)}},
+		"ownerName": "Chambre de test",
+		"devices":   []map[string]string{{"id": p.id, "publicKey": p.publicKey(t), "name": "Pierre"}},
 	})})
 	time.Sleep(50 * time.Millisecond)
 	pc, w := login(t, srv, family, p)
@@ -235,7 +250,7 @@ func TestEnrollmentAndWelcome(t *testing.T) {
 		t.Fatal("le téléphone bébé doit être propriétaire de la famille")
 	}
 	// Le fichier est relu au redémarrage.
-	again, err := OpenStore(store.path[:len(store.path)-len("/families.json")])
+	again, err := OpenStore(filepath.Dir(store.path))
 	if err != nil || !again.IsOwner(family, baby) {
 		t.Fatalf("relecture : %v", err)
 	}
@@ -275,7 +290,7 @@ func TestEnrollmentRefusals(t *testing.T) {
 
 func TestEnrollmentClosedWithoutToken(t *testing.T) {
 	cfg := testConfig(t, DefaultLimits())
-	cfg.EnrollmentToken = ""
+	cfg.EnrollmentClosed = true
 	srv, _ := newTestServer(t, cfg)
 	if _, w := enroll(t, srv, newDevice(t, baby)); errorCode(w) != "enrollment_refused" {
 		t.Fatalf("attendu enrollment_refused, reçu %s", w.Payload)

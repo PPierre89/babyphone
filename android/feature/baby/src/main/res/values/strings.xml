@@ -58,7 +58,9 @@
     <string name="baby_forget">Retirer</string>
 
     <string name="baby_remote">Accès à distance (NAS)</string>
-    <string name="baby_remote_help">Pour écouter hors de la maison. Le NAS relaie les messages sans pouvoir les lire. Le code d\'enrôlement s\'affiche dans le journal du conteneur babyphone sur le NAS ; il n\'est demandé qu\'une fois.</string>
+    <string name="baby_remote_help">Pour écouter hors de la maison. Le NAS relaie les messages sans pouvoir les lire. Scannez le QR code de l\'administration du NAS, ou saisissez l\'adresse et le code d\'enrôlement (affiché aussi dans le journal du conteneur). Demandé une seule fois.</string>
+    <string name="baby_remote_scan">Scanner le QR code du NAS</string>
+    <string name="baby_remote_scan_invalid">Ce n\'est pas le QR code d\'enrôlement du NAS (administration du NAS → Enrôlement).</string>
     <string name="baby_remote_url">Adresse du NAS</string>
     <string name="baby_remote_token">Code d\'enrôlement (journal du NAS)</string>
     <string name="baby_remote_disable">Désactiver</string>
@@ -66,5 +68,5 @@
     <string name="baby_remote_connecting">Connexion au NAS…</string>
     <string name="baby_remote_online">Connecté au NAS.</string>
     <string name="baby_remote_offline">NAS injoignable (%1$s). Nouvel essai automatique.</string>
-    <string name="baby_remote_refused">Refusé par le NAS (%1$s). Vérifiez l\'adresse et le code d\'enrôlement.</string>
+    <string name="baby_remote_refused">Refusé par le NAS (%1$s). Vérifiez l\'adresse et le code d\'enrôlement, ou l\'administration du NAS (appareil bloqué, enrôlement fermé).</string>
 </resources>

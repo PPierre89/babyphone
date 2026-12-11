@@ -24,6 +24,7 @@ Application babyphone pour Android : un vieux téléphone posé dans la chambre 
 | Vidéo à la demande | Parler au bébé (appui maintenu) |
 | Veilleuse pilotable à distance | Berceuses et bruits blanc, rose, brun, vagues, cœur, avec minuterie |
 | Plusieurs parents, plusieurs chambres | Écoute hors de la maison via le NAS (relais TURN) |
+| Administration web du NAS : état, enrôlement par QR code, appareils, journal | |
 
 ## État
 
@@ -55,7 +56,7 @@ android/                 Application Android (Kotlin, Jetpack Compose, Hilt)
 ├── feature/baby/        Service de la chambre : diffusion, détection, appairage, veilleuse, berceuses
 └── feature/parent/      Service d'écoute et de veille, alertes, vidéo, « parler »
 server/signaling/        Serveur de signalisation (Go), voir PROTOCOL.md
-deploy/                  Le conteneur du NAS (signalisation, HTTPS, relais 4G) et son guide d'installation
+deploy/                  Le conteneur du NAS (signalisation, HTTPS, relais 4G, administration web) et son guide d'installation
 docs/adr/                Décisions d'architecture
 ```
 
@@ -138,3 +139,4 @@ Modèle de menace, mesures et résultats de l'audit : [docs/securite.md](docs/se
 - [0010 — Détection des pleurs par analyse de hauteur](docs/adr/0010-detection-pleurs.md)
 - [0011 — Vidéo, talk-back, veilleuse, berceuses](docs/adr/0011-fonctions-v1.md)
 - [0012 — Un seul conteneur sur le NAS](docs/adr/0012-serveur-tout-en-un.md)
+- [0013 — Interface d'administration du NAS](docs/adr/0013-administration-nas.md)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
 )
 
@@ -13,6 +14,23 @@ import (
 type Family struct {
 	Owner   string            `json:"owner"`
 	Devices map[string]string `json:"devices"`
+	// Names : noms donnés par le téléphone bébé (« Chambre », « Pierre »), pour l'administration.
+	Names map[string]string `json:"names,omitempty"`
+	// Blocked : appareils bloqués par l'administrateur du NAS ; le téléphone bébé ne peut pas les réautoriser.
+	Blocked map[string]bool `json:"blocked,omitempty"`
+}
+
+// DeviceView et FamilyView sont des copies destinées à l'affichage.
+type DeviceView struct {
+	ID      string
+	Name    string
+	Owner   bool
+	Blocked bool
+}
+
+type FamilyView struct {
+	ID      string
+	Devices []DeviceView
 }
 
 // Store conserve les familles dans un fichier JSON. Aucun secret n'y figure : seulement des clés publiques.
@@ -23,8 +41,9 @@ type Store struct {
 }
 
 var (
-	errFamilyExists = errors.New("famille déjà enrôlée")
-	errNotOwner     = errors.New("seul le téléphone bébé de la famille peut la modifier")
+	errFamilyExists  = errors.New("famille déjà enrôlée")
+	errNotOwner      = errors.New("seul le téléphone bébé de la famille peut la modifier")
+	errUnknownDevice = errors.New("appareil inconnu")
 )
 
 // OpenStore lit le fichier s'il existe. Un fichier illisible est une erreur : on ne repart pas de zéro en silence.
@@ -77,8 +96,88 @@ func (s *Store) Enroll(family, device, key string) error {
 	return s.saveLocked()
 }
 
+// IsBlocked indique si l'administrateur a bloqué cet appareil.
+func (s *Store) IsBlocked(family, device string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.families[family]
+	return f != nil && f.Blocked[device]
+}
+
+// SetBlocked bloque ou débloque un appareil connu de la famille.
+func (s *Store) SetBlocked(family, device string, blocked bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.families[family]
+	if f == nil {
+		return errUnknownDevice
+	}
+	if _, ok := f.Devices[device]; !ok {
+		return errUnknownDevice
+	}
+	if f.Blocked == nil {
+		f.Blocked = map[string]bool{}
+	}
+	if blocked {
+		f.Blocked[device] = true
+	} else {
+		delete(f.Blocked, device)
+	}
+	return s.saveLocked()
+}
+
+// DeleteFamily efface une famille ; son téléphone bébé devra la réenrôler. Renvoie les appareils concernés.
+func (s *Store) DeleteFamily(family string) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.families[family]
+	if f == nil {
+		return nil, errUnknownDevice
+	}
+	ids := make([]string, 0, len(f.Devices))
+	for id := range f.Devices {
+		ids = append(ids, id)
+	}
+	delete(s.families, family)
+	return ids, s.saveLocked()
+}
+
+// Families renvoie une copie triée, pour l'affichage.
+func (s *Store) Families() []FamilyView {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]FamilyView, 0, len(s.families))
+	for id, f := range s.families {
+		view := FamilyView{ID: id}
+		for dev := range f.Devices {
+			view.Devices = append(view.Devices, DeviceView{ID: dev, Name: f.Names[dev], Owner: dev == f.Owner, Blocked: f.Blocked[dev]})
+		}
+		sort.Slice(view.Devices, func(i, j int) bool {
+			a, b := view.Devices[i], view.Devices[j]
+			if a.Owner != b.Owner {
+				return a.Owner
+			}
+			return a.Name+a.ID < b.Name+b.ID
+		})
+		out = append(out, view)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+// Name renvoie le nom connu d'un appareil, ou "".
+func (s *Store) Name(family, device string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if f := s.families[family]; f != nil {
+		return f.Names[device]
+	}
+	return ""
+}
+
 // Sync remplace la liste des appareils de la famille (hors propriétaire) et renvoie ceux qui ont été retirés.
-func (s *Store) Sync(family, owner string, devices map[string]string) ([]string, error) {
+// names (facultatif) associe un nom lisible à chaque appareil, propriétaire compris.
+func (s *Store) Sync(family, owner string, devices map[string]string, names map[string]string) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f := s.families[family]
@@ -98,6 +197,17 @@ func (s *Store) Sync(family, owner string, devices map[string]string) ([]string,
 		}
 	}
 	f.Devices = next
+	f.Names = map[string]string{}
+	for id, name := range names {
+		if _, ok := next[id]; ok && name != "" {
+			f.Names[id] = name
+		}
+	}
+	for id := range f.Blocked {
+		if _, ok := next[id]; !ok {
+			delete(f.Blocked, id)
+		}
+	}
 	return removed, s.saveLocked()
 }
 

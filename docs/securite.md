@@ -47,13 +47,15 @@ Hors périmètre : téléphone rooté ou compromis au niveau du système, attaqu
 | 18 | Enregistrement à l'insu | Aucun enregistrement du son ni de l'image ; caméra allumée seulement sur demande, signalée à l'écran du bébé | revue de code |
 | 19 | Certificat du NAS intercepté ou expiré | Let's Encrypt automatique (TLS-ALPN-01), TLS 1.2 minimum ; la sécurité ne repose pas dessus (scellement) | revue de `public.go` |
 | 20 | Code d'enrôlement deviné | 125 bits générés au premier lancement, temps constant, débit limité | `TestEnrollmentCodeFormat`, `TestEnrollmentRefusals` |
-| 21 | Chaîne d'approvisionnement | Actions épinglées par empreinte, `govulncheck`, Dependabot, APK signé, SBOM, attestations de provenance | CI |
+| 21 | Prise de contrôle de l'administration du NAS | Réseau local uniquement (vérifié par le serveur), HTTPS auto-signé, mot de passe haché (bcrypt) et limité en tentatives, cookie `__Host-` SameSite=Strict, jeton anti-CSRF, CSP sans script (ADR 0013) | `TestAdminRefusesOutsideLAN`, `TestAdminActionsNeedCSRF`, `TestAdminLoginRateLimit`, `TestAdminPasswordChange` |
+| 22 | Téléphone parent volé ou douteux | Bloqué depuis l'administration du NAS (le téléphone bébé ne peut pas le réautoriser) ou retiré depuis le téléphone bébé | `TestAdminBlocksAndDeletes` |
+| 23 | Chaîne d'approvisionnement | Actions épinglées par empreinte, `govulncheck`, Dependabot, APK signé, SBOM, attestations de provenance | CI |
 
 Résultat des tests automatisés au moment de l'audit : tous les tests Android (JVM) et Go passent, `go vet` et Android Lint sans erreur. Couverture Go : environ 69 % (le relais TURN est testé avec une vraie allocation).
 
 ## Risques résiduels
 
-- **Métadonnées visibles par le NAS** : qui est connecté, quand, et le type des messages (une alerte reste visible comme « alerte », pas son contenu). Acceptable pour un NAS personnel.
+- **Métadonnées visibles par le NAS** : qui est connecté, quand, le type des messages (une alerte reste visible comme « alerte », pas son contenu) et, depuis l'administration (ADR 0013), les noms donnés aux téléphones. Acceptable pour un NAS personnel.
 - **Déni de service local** : un appareil du Wi-Fi peut saturer le port du téléphone bébé (6 connexions au plus, poignée de main limitée à 10 s). Le parent est alors alerté de la coupure.
 - **Détection heuristique** (ADR 0010) : un babyphone n'est pas un dispositif médical ; l'application le rappelle et propose l'alerte « tout bruit ».
 - **Téléphone parent perdu** : retirer ce téléphone depuis le téléphone bébé coupe immédiatement son accès (local et NAS).

@@ -54,7 +54,7 @@ Sur le téléphone bébé, *Réglages → Sensibilité de la détection* :
 
 Il faut le NAS configuré ([deploy/README.md](../deploy/README.md)), puis :
 
-1. Téléphone bébé : *Réglages → Accès à distance*, saisir l'adresse du NAS (par exemple `monbebe.duckdns.org`) et le code d'enrôlement affiché dans le journal du conteneur, **Enregistrer**. Attendre « Connecté au NAS ».
+1. Téléphone bébé : *Réglages → Accès à distance* → **Scanner le QR code du NAS** (affiché dans l'administration du NAS), ou saisir l'adresse (par exemple `monbebe.duckdns.org`) et le code d'enrôlement, puis **Enregistrer**. Attendre « Connecté au NAS ».
 2. Ré-appairer votre téléphone (à la maison) pour qu'il apprenne l'adresse du NAS.
 3. Hors du Wi-Fi, **Écouter** ou **Veille** passent automatiquement par le NAS.
 
