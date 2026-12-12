@@ -13,7 +13,7 @@
       {{if .Domain}}
       <dt>Domaine</dt><dd>{{.Domain}}</dd>
       <dt>Certificat HTTPS</dt>
-      <dd>{{if .CertExpiry.IsZero}}<span class="bad">pas encore obtenu</span>{{else}}<span class="{{if .CertOK}}good{{else}}bad{{end}}">valide jusqu'au {{when .CertExpiry}}</span>{{end}}</dd>
+      <dd>{{if .Proxy}}<span class="good">fourni par le proxy inverse</span> <small>(REVERSE_PROXY)</small>{{else if .CertExpiry.IsZero}}<span class="bad">pas encore obtenu</span>{{else}}<span class="{{if .CertOK}}good{{else}}bad{{end}}">valide jusqu'au {{when .CertExpiry}}</span>{{end}}</dd>
       <dt>Adresse publique</dt>
       <dd>{{if .PublicIP}}{{.PublicIP}}{{else}}<span class="bad">inconnue</span>{{end}}
         {{with .PublicSource}}<small>({{.}}, vérifiée {{when $.PublicChecked}})</small>{{end}}

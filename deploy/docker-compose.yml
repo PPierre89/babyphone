@@ -20,8 +20,9 @@ services:
       DOMAIN: "monbebe.duckdns.org"   # ← votre domaine, sans https://
       DUCKDNS_TOKEN: ""               # ← jeton DuckDNS (laisser vide avec un autre DNS dynamique)
       TZ: "Europe/Paris"              # heures affichées dans l'administration
+      # REVERSE_PROXY: "true"         # ← si Nginx Proxy Manager occupe déjà le port 443 (voir deploy/README.md)
     ports:
-      - "8443:8443/tcp"               # la box redirige son port 443 vers ce port du NAS
+      - "8443:8443/tcp"               # la box redirige son port 443 vers ce port du NAS (inutile avec REVERSE_PROXY)
       - "3478:3478/udp"               # relais 4G
       - "49160-49200:49160-49200/udp" # relais 4G
       - "8081:8081/tcp"               # administration : réseau local SEULEMENT, ne pas rediriger sur la box

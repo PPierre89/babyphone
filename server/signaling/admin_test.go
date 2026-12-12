@@ -211,6 +211,20 @@ func TestAdminQRCode(t *testing.T) {
 	}
 }
 
+func TestAdminShowsProxyCertificate(t *testing.T) {
+	a, rt, c := newTestAdmin(t)
+	c.login(a.initialPassword())
+	rt.cfg.Domain = "monbebe.duckdns.org"
+	if body := c.get("/").Body.String(); !strings.Contains(body, "pas encore obtenu") {
+		t.Fatal("sans certificat ni proxy, le tableau de bord doit le signaler")
+	}
+	rt.cfg.ReverseProxy = true
+	body := c.get("/").Body.String()
+	if !strings.Contains(body, "fourni par le proxy inverse") || strings.Contains(body, "pas encore obtenu") {
+		t.Fatalf("derrière un proxy inverse, le certificat n'est pas à obtenir :\n%s", body)
+	}
+}
+
 func TestAdminBlocksAndDeletes(t *testing.T) {
 	a, rt, c := newTestAdmin(t)
 	ws := lastSignaling

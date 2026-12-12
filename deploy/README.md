@@ -30,6 +30,10 @@ Donner au NAS une adresse IP fixe sur la box (bail DHCP statique), sinon les red
 
 Si la box ne sait pas rediriger le port 443 vers un autre port (8443) : dans le projet ci-dessous, remplacer `"8443:8443/tcp"` par `"443:8443/tcp"`, après avoir libéré le port 443 du NAS dans UGOS Pro.
 
+**Deux routeurs à la suite** (par exemple une Freebox devant un routeur UniFi) : faire chaque redirection deux fois, sur la box vers l'adresse du routeur, puis sur le routeur vers l'adresse du NAS.
+
+**Le port 443 sert déjà à Nginx Proxy Manager** (ou à un autre proxy inverse) : ne pas toucher à cette redirection et suivre la section [Derrière Nginx Proxy Manager](#derrière-nginx-proxy-manager-ou-un-autre-proxy-inverse). Seuls les deux ports UDP sont à ouvrir.
+
 ## 3. Créer le projet Docker sur le NAS (UGOS Pro)
 
 1. **App Center** → installer **Docker** si ce n'est pas déjà fait.
@@ -93,11 +97,26 @@ L'image `edge` suit la version en développement ; après la version 1.0, rempla
 
 Pour appliquer une nouvelle version : dans **Docker → Projet → babyphone**, arrêter le projet, supprimer l'image `ghcr.io/ppierre89/babyphone-signaling` dans **Image**, puis redémarrer le projet (l'image la plus récente est retéléchargée). Les familles, le code et le certificat sont dans le volume `babyphone_data` : ils sont conservés.
 
+## Derrière Nginx Proxy Manager (ou un autre proxy inverse)
+
+Si le port 443 de la box aboutit déjà à Nginx Proxy Manager, c'est lui qui fournit le certificat. Le conteneur ne doit pas en demander (Let's Encrypt n'arrive pas jusqu'à lui et le journal répète « certificat HTTPS pas encore obtenu … no viable challenge type found »).
+
+1. **Projet Docker du babyphone** (UGOS Pro : *Docker → Projet → babyphone → Modifier*) : dans `environment`, ajouter `REVERSE_PROXY: "true"` ; dans `ports`, supprimer la ligne `"8443:8443/tcp"`. Enregistrer et redéployer.
+2. **Nginx Proxy Manager** → *Hosts → Proxy Hosts* → le domaine du babyphone :
+   - *Details* : Scheme `http`, Forward Hostname `babyphone`, Forward Port `8080`, **Websockets Support activé** ;
+   - *SSL* : certificat Let's Encrypt du domaine, *Force SSL* activé.
+
+   `babyphone` n'est joignable par son nom que si Nginx Proxy Manager est dans le même réseau Docker que le conteneur. Sinon : ajouter `"8080:8080/tcp"` dans `ports` du projet babyphone et utiliser l'adresse IP du NAS comme Forward Hostname.
+3. **Box** : la redirection 443 reste vers Nginx Proxy Manager ; seuls les ports UDP 3478 et 49160-49200 vont vers le NAS (voir l'étape 2).
+4. **Vérifier** : `https://<votre domaine>/healthz` doit afficher `ok`, et l'administration doit indiquer « Certificat HTTPS : fourni par le proxy inverse ».
+
 ## En cas de problème
 
 | Dans le journal ou sur le téléphone | Cause probable |
 | --- | --- |
 | « certificat HTTPS pas encore obtenu » | Le domaine ne pointe pas vers la box, ou le port 443 de la box n'est pas redirigé vers le port 8443 du NAS |
+| « no viable challenge type found » | Un proxy inverse (Nginx Proxy Manager…) répond sur le port 443 : voir [Derrière Nginx Proxy Manager](#derrière-nginx-proxy-manager-ou-un-autre-proxy-inverse) |
+| « TLS handshake error … unknown certificate » depuis une adresse du réseau local | Normal : c'est votre navigateur qui avertit sur l'administration (certificat auto-signé). Comparer l'empreinte avec celle du journal, puis continuer |
 | « DuckDNS a refusé la mise à jour » | `DOMAIN` ou `DUCKDNS_TOKEN` mal recopié |
 | « Refusé par le NAS (enrollment_refused) » sur le téléphone bébé | Code d'enrôlement mal recopié, ou enrôlement fermé dans l'administration |
 | « Refusé par le NAS (blocked) » | Appareil bloqué dans l'administration du NAS |
@@ -116,6 +135,7 @@ Variables d'environnement du conteneur, toutes facultatives à part `DOMAIN` :
 | Variable | Rôle |
 | --- | --- |
 | `DOMAIN` | Nom public du NAS. Sans lui : HTTP simple sur le port 8080, à placer derrière votre propre proxy HTTPS |
+| `REVERSE_PROXY=true` | Un proxy inverse (Nginx Proxy Manager…) fournit déjà le HTTPS : pas de certificat demandé, téléphones servis sur le port 8080 (voir plus haut) |
 | `DUCKDNS_TOKEN` | Mise à jour automatique d'un domaine `.duckdns.org` |
 | `PUBLIC_IP` | Adresse IPv4 publique fixe, si le domaine ne la donne pas |
 | `ENROLLMENT_TOKEN` | Imposer son propre code (16 caractères au moins) plutôt que le code généré |
