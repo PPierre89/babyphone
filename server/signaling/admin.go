@@ -299,6 +299,7 @@ func (a *Admin) dashboard(w http.ResponseWriter, r *http.Request, s *adminSessio
 		"Version":     version,
 		"Uptime":      frenchDuration(time.Since(rt.started)),
 		"Domain":      rt.cfg.Domain,
+		"Proxy":       rt.cfg.ReverseProxy,
 		"Connections": rt.hub.Connections(),
 		"Code":        code,
 		"Open":        open,
@@ -308,7 +309,7 @@ func (a *Admin) dashboard(w http.ResponseWriter, r *http.Request, s *adminSessio
 	}
 	if rt.cfg.Domain != "" {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		expiry := certificateExpiry(ctx, rt.certs, rt.cfg.Domain)
+		expiry := certificateExpiry(ctx, rt.certs, rt.cfg.Domain) // zéro derrière un proxy inverse
 		cancel()
 		data["CertExpiry"] = expiry
 		data["CertOK"] = !expiry.IsZero() && time.Until(expiry) > 7*24*time.Hour

@@ -25,3 +25,7 @@ Le serveur Go fait tout, dans un seul conteneur :
 - Le relais peut joindre les réseaux domestiques usuels (192.168.0.0/16, 10.0.0.0/8) : indispensable quand le parent est en 4G et que la box ne renvoie pas vers sa propre adresse publique. Les réseaux Docker (172.16.0.0/12), la boucle locale et les adresses spéciales restent interdits ; seuls les téléphones authentifiés de la famille obtiennent des identifiants. Un téléphone de la famille pourrait donc envoyer de l'UDP vers le réseau local : risque accepté, documenté dans `docs/securite.md`.
 - Plus de HTTP/3 ni d'en-tête HSTS : sans objet pour des clients WebSocket.
 - Un seul processus expose davantage de surface (TLS, TURN) qu'un proxy dédié : dépendances suivies par `govulncheck` et Dependabot ; le relais ne transporte que des paquets chiffrés de bout en bout.
+
+## Complément (2026-12-12)
+
+Quand un proxy inverse (Nginx Proxy Manager…) occupe déjà le port 443 de la box, `REVERSE_PROXY=true` désactive le certificat intégré : le proxy fournit le HTTPS et transmet les WebSockets au port 8080 du conteneur. Le relais 4G et la mise à jour DuckDNS restent assurés par le conteneur.

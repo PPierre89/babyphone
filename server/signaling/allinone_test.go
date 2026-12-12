@@ -108,6 +108,15 @@ func TestConfigWithDomainOnly(t *testing.T) {
 		t.Fatalf("adresses TURN : %v", cfg.TURNURLs)
 	}
 
+	if cfg.ReverseProxy || httpsMode(cfg) != "Let's Encrypt intégré" {
+		t.Fatalf("par défaut, le serveur obtient lui-même son certificat : %+v", cfg)
+	}
+	t.Setenv("REVERSE_PROXY", "true")
+	if cfg, err = configFromEnv(); err != nil || !cfg.ReverseProxy || httpsMode(cfg) != "proxy inverse" {
+		t.Fatalf("REVERSE_PROXY non pris en compte : %v %+v", err, cfg)
+	}
+	t.Setenv("REVERSE_PROXY", "")
+
 	t.Setenv("DOMAIN", "https://monbebe.duckdns.org")
 	if _, err := configFromEnv(); err == nil {
 		t.Error("un DOMAIN avec https:// doit être refusé")
@@ -261,5 +270,10 @@ func TestBanner(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("bannière sans %q :\n%s", want, out.String())
 		}
+	}
+	out.Reset()
+	printBanner(&out, Config{Domain: "monbebe.duckdns.org", ReverseProxy: true, ListenAddr: ":8080"}, bannerInfo{})
+	if !strings.Contains(out.String(), "http://babyphone:8080") {
+		t.Errorf("bannière derrière un proxy sans la cible à configurer :\n%s", out.String())
 	}
 }

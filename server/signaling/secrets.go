@@ -101,6 +101,9 @@ func printBanner(w io.Writer, cfg Config, info bannerInfo) {
 	fmt.Fprintln(w, " Babyphone : serveur prêt (version "+version+")")
 	if cfg.Domain != "" {
 		fmt.Fprintln(w, " Adresse à saisir sur le téléphone bébé : "+cfg.Domain)
+		if cfg.ReverseProxy {
+			fmt.Fprintln(w, " HTTPS fourni par votre proxy inverse : "+cfg.Domain+" → http://babyphone"+cfg.ListenAddr+", WebSockets activés")
+		}
 	} else {
 		fmt.Fprintln(w, " Aucun DOMAIN : HTTP seulement sur "+cfg.ListenAddr+" (à placer derrière un proxy HTTPS)")
 	}

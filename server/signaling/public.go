@@ -55,7 +55,7 @@ func warmCertificate(ctx context.Context, cfg Config, manager *autocert.Manager,
 			log.Info("certificat HTTPS prêt", "domaine", cfg.Domain)
 			return
 		}
-		log.Warn("certificat HTTPS pas encore obtenu : vérifiez que le domaine pointe vers la box et que le port 443 de la box est redirigé vers le NAS",
+		log.Warn("certificat HTTPS pas encore obtenu : vérifiez que le domaine pointe vers la box et que le port 443 de la box est redirigé vers le port 8443 du NAS ; si un proxy inverse (Nginx Proxy Manager…) occupe déjà le port 443, mettez REVERSE_PROXY=true",
 			"domaine", cfg.Domain, "essai", attempt, "error", err)
 		select {
 		case <-ctx.Done():

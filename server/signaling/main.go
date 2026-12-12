@@ -46,7 +46,10 @@ type Config struct {
 	// Let's Encrypt (défi TLS-ALPN, port 443 seulement) et sert en HTTPS sur HTTPSAddr.
 	Domain    string
 	HTTPSAddr string
-	ACMEEmail string
+	// ReverseProxy : un proxy inverse (Nginx Proxy Manager, Caddy…) occupe déjà le port 443 de la box et
+	// fournit le certificat. Le serveur ne demande alors aucun certificat et sert les téléphones sur ListenAddr.
+	ReverseProxy bool
+	ACMEEmail    string
 	// DuckDNSToken : si le domaine est en .duckdns.org, le serveur met lui-même à jour son adresse.
 	DuckDNSToken string
 	// PublicIP : adresse annoncée par le relais TURN. Vide : déduite du domaine (ou de DuckDNS).
@@ -115,6 +118,7 @@ func configFromEnv() (Config, error) {
 		return cfg, errors.New("ENROLLMENT_TOKEN doit faire au moins 16 caractères (ou laissez-le vide : un code est généré)")
 	}
 	cfg.EnrollmentClosed, _ = strconv.ParseBool(os.Getenv("ENROLLMENT_CLOSED"))
+	cfg.ReverseProxy, _ = strconv.ParseBool(os.Getenv("REVERSE_PROXY"))
 	if v, ok := os.LookupEnv("ADMIN_ADDR"); ok {
 		cfg.AdminAddr = v
 		if off, _ := strconv.ParseBool(os.Getenv("ADMIN_DISABLED")); off || v == "off" {
@@ -175,6 +179,18 @@ func firstEnv(names ...string) string {
 		}
 	}
 	return ""
+}
+
+// httpsMode décrit qui fournit le HTTPS des téléphones, pour le journal.
+func httpsMode(cfg Config) string {
+	switch {
+	case cfg.Domain == "":
+		return "aucun"
+	case cfg.ReverseProxy:
+		return "proxy inverse"
+	default:
+		return "Let's Encrypt intégré"
+	}
 }
 
 func NewHandler(cfg Config, hub *Hub) http.Handler {
@@ -280,11 +296,13 @@ func main() {
 
 	rt := &Runtime{cfg: cfg, started: time.Now(), public: &publicAddress{}, hub: hub, store: store, enroll: enroll, events: events}
 	if cfg.Domain != "" {
-		https, manager := httpsServer(cfg, handler)
-		rt.certs = manager
-		servers = append(servers, https)
 		go watchPublicAddress(ctx, cfg, rt.public, log)
-		go warmCertificate(ctx, cfg, manager, log)
+		if !cfg.ReverseProxy {
+			https, manager := httpsServer(cfg, handler)
+			rt.certs = manager
+			servers = append(servers, https)
+			go warmCertificate(ctx, cfg, manager, log)
+		}
 	}
 	if cfg.TURNListen != "" {
 		relay, generator, err := startTURN(cfg, rt.public, log)
@@ -317,7 +335,7 @@ func main() {
 	}()
 
 	log.Info("serveur démarré", "version", version, "http", cfg.ListenAddr, "domaine", cfg.Domain,
-		"https", cfg.Domain != "", "turn_integre", cfg.TURNListen != "", "enrolement", open, "administration", cfg.AdminAddr)
+		"https", httpsMode(cfg), "turn_integre", cfg.TURNListen != "", "enrolement", open, "administration", cfg.AdminAddr)
 	printBanner(os.Stdout, cfg, banner)
 
 	errs := make(chan error, len(servers))
