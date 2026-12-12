@@ -48,6 +48,8 @@ data class BabySnapshot(
     val cameraOn: Boolean = false,
     /** Un parent parle (bouton « Parler ») : seul moment où ce téléphone joue du son reçu. */
     val parentTalking: Boolean = false,
+    val motionOn: Boolean = false,
+    val lastMotionAtMillis: Long? = null,
 )
 
 /** État de la surveillance, partagé entre le service et l'écran (même processus). */

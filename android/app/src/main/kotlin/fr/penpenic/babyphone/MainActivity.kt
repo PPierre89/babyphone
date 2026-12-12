@@ -1,6 +1,10 @@
 package fr.penpenic.babyphone
 
+import android.app.PictureInPictureParams
+import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
+import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -35,7 +39,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.penpenic.babyphone.feature.baby.BabyMonitorService
 import fr.penpenic.babyphone.feature.baby.BabyScreen
 import fr.penpenic.babyphone.feature.parent.ParentListenService
+import fr.penpenic.babyphone.feature.parent.ParentPictureInPicture
 import fr.penpenic.babyphone.feature.parent.ParentScreen
+import fr.penpenic.babyphone.feature.parent.parentVideoActive
+import fr.penpenic.babyphone.feature.parent.parentVideoChanges
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import fr.penpenic.babyphone.role.Role
 import fr.penpenic.babyphone.role.RoleSelectionScreen
 import fr.penpenic.babyphone.role.RoleUiState
@@ -48,15 +57,49 @@ class MainActivity : ComponentActivity() {
         viewModelFactory { initializer { RoleViewModel(RoleRepository(applicationContext)) } }
     }
 
+    /** Fenêtre « image dans l'image » : la vidéo du bébé reste visible par-dessus les autres applications. */
+    private var inPictureInPicture by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        lifecycleScope.launch {
+            parentVideoChanges().collect { val _ = runCatching { setPictureInPictureParams(pictureInPictureParams()) } }
+        }
         setContent {
             BabyphoneTheme {
-                val state by roleViewModel.state.collectAsStateWithLifecycle()
-                BabyphoneRoot(state = state, onRoleChosen = roleViewModel::choose)
+                if (inPictureInPicture) {
+                    ParentPictureInPicture()
+                } else {
+                    val state by roleViewModel.state.collectAsStateWithLifecycle()
+                    BabyphoneRoot(state = state, onRoleChosen = roleViewModel::choose)
+                }
             }
         }
+    }
+
+    private fun pictureInPictureParams(): PictureInPictureParams {
+        val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(4, 3))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) builder.setAutoEnterEnabled(parentVideoActive())
+        return builder.build()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val _ = runCatching { setPictureInPictureParams(pictureInPictureParams()) }
+    }
+
+    // Avant Android 12, l'entrée automatique n'existe pas : on la déclenche en quittant l'application.
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && parentVideoActive()) {
+            val _ = runCatching { enterPictureInPictureMode(pictureInPictureParams()) }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        inPictureInPicture = isInPictureInPictureMode
     }
 }
 

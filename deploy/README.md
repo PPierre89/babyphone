@@ -76,10 +76,12 @@ Depuis un ordinateur ou un téléphone **connecté au Wi-Fi de la maison** : `ht
 
 On y trouve :
 
-- l'état du serveur : certificat HTTPS, adresse publique, relais 4G, téléphones connectés ;
+- l'état du serveur : version (et mise à jour disponible), certificat HTTPS, adresse publique, relais 4G, téléphones connectés ;
+- la page **Diagnostic** : nom de domaine, DNS, adresse publique, certificat, accès des téléphones, relais 4G (date de la dernière session : la preuve que les ports UDP sont bien redirigés), enrôlement, mot de passe, avec la marche à suivre pour chaque anomalie ;
 - l'enrôlement : le code et son **QR code**, un bouton pour en créer un nouveau, et pour fermer l'enrôlement une fois vos téléphones bébé reliés ;
-- les familles et leurs téléphones (noms donnés sur le téléphone bébé), en ligne ou non, avec **Déconnecter**, **Bloquer** (le téléphone bébé ne peut pas réautoriser un appareil bloqué) et **Supprimer la famille** ;
-- le journal des connexions, refus et actions depuis le dernier démarrage.
+- les familles et leurs téléphones (noms donnés sur le téléphone bébé, version de l'application, dernière connexion), en ligne ou non, avec **Déconnecter**, **Bloquer** (le téléphone bébé ne peut pas réautoriser un appareil bloqué) et **Supprimer la famille** ;
+- l'**activité des 7 derniers jours** : connexions, alertes relayées (leur nombre seulement, le contenu reste chiffré), sessions du relais 4G, refus ;
+- le **journal** des connexions, refus et actions, conservé entre les redémarrages, filtrable et **téléchargeable en CSV**.
 
 L'administration refuse toute connexion qui ne vient pas du réseau local. **Ne redirigez jamais le port 8081 sur la box.** Mot de passe oublié : ajoutez `ADMIN_PASSWORD: "un nouveau mot de passe"` dans `environment` du projet, redémarrez, connectez-vous, puis retirez la ligne.
 
@@ -146,6 +148,7 @@ Variables d'environnement du conteneur, toutes facultatives à part `DOMAIN` :
 | `TURN_DISABLED=true` | Pas de relais 4G (écoute à distance seulement si les réseaux le permettent) |
 | `TURN_URLS`, `TURN_SECRET` | Utiliser un relais coturn externe à la place du relais intégré |
 | `ACME_EMAIL` | Adresse de contact pour Let's Encrypt |
+| `UPDATE_CHECK=false` | Ne pas vérifier chaque jour s'il existe une version plus récente (lecture de la dernière version publiée sur GitHub, sans envoyer de donnée) |
 
 Sur un autre NAS ou un serveur Linux : copier `docker-compose.yml`, remplir `DOMAIN`, puis `docker compose up -d` et `docker compose logs babyphone`.
 

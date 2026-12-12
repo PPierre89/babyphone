@@ -213,6 +213,13 @@ private fun MonitorCard(state: BabySnapshot, level: SoundLevel) {
                 style = MaterialTheme.typography.bodySmall,
             )
             if (state.parentTalking) Text(stringResource(R.string.baby_parent_talking), color = MaterialTheme.colorScheme.primary)
+            if (state.motionOn) {
+                Text(
+                    state.lastMotionAtMillis?.let { stringResource(R.string.baby_last_motion, DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it))) }
+                        ?: stringResource(R.string.baby_motion_on),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             Text(
                 state.lastDetectionAtMillis?.let { at ->
                     val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(at))

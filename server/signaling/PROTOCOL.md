@@ -31,9 +31,9 @@ Identifiants (famille, appareil) : 8 à 64 caractères parmi `A-Z a-z 0-9 _ -`. 
 | `offer` / `answer` | parent → bébé / bébé → parent | Description de session WebRTC : `{"sdp": "…"}`. |
 | `ice` | les deux | Candidat ICE : `{"sdpMid", "sdpMLineIndex", "candidate"}`. |
 | `hangup` | parent → bébé | Fin de la session audio/vidéo ; la liaison (veille) reste ouverte. |
-| `status` | bébé → parents | À la connexion, toutes les 30 s et à chaque changement : `battery`, `charging`, `listeners`, `lullaby`, `lullabyEndsAtMillis`, `nightLight`, `screenVisible`, `detectionPaused`, `sensitivity`, `camera`. |
-| `alert` | bébé → parents | `{"kind": "cry" \| "noise", "levelDbfs", "at"}` (millisecondes Unix). |
-| `command` | parent → bébé | `{"action": "lullaby", "scape", "minutes", "volume"}`, `{"action": "nightlight", "on", "color", "brightness"}`, `{"action": "sensitivity", "level"}`, `{"action": "talk", "on"}` (le parent parle : le bébé n'ouvre son haut-parleur que pendant ce temps) ou `{"action": "levels", "on"}` (le parent affiche l'indicateur de bruit). Le bébé valide et borne chaque valeur. |
+| `status` | bébé → parents | À la connexion, toutes les 30 s et à chaque changement : `battery`, `charging`, `listeners`, `lullaby`, `lullabyEndsAtMillis`, `nightLight`, `screenVisible`, `detectionPaused`, `sensitivity`, `camera`, `motion`, `motionSensitivity`, `lightLux` (si capteur), `temperatureC` (si capteur). |
+| `alert` | bébé → parents | `{"kind": "cry" \| "noise" \| "motion", "levelDbfs", "at"}` (millisecondes Unix ; pour `motion`, `levelDbfs` porte la part de l'image qui a bougé, en %). |
+| `command` | parent → bébé | `{"action": "lullaby", "scape", "minutes", "volume"}`, `{"action": "nightlight", "on", "color", "brightness"}`, `{"action": "sensitivity", "level"}`, `{"action": "talk", "on"}` (le parent parle : le bébé n'ouvre son haut-parleur que pendant ce temps) ou `{"action": "levels", "on"}` (le parent affiche l'indicateur de bruit) ou `{"action": "motion", "on", "level"}` (détection de mouvement et sa sensibilité). Le bébé valide et borne chaque valeur. |
 | `level` | bébé → parent | `{"db", "threshold"}` : niveau sonore de la chambre (dBFS) et seuil d'alerte, toutes les 400 ms, seulement vers les parents qui ont demandé `levels`. |
 
 Négociation : le parent envoie `offer` — audio en réception + émission (le micro du parent ne s'ouvre que pendant « Parler »), vidéo en réception s'il la demande. Le bébé répond avec son micro, et sa caméra si l'offre contient une ligne vidéo. Changer d'avis (activer la vidéo) = `hangup` puis nouvelle offre.
@@ -67,7 +67,7 @@ Connexion WebSocket : `wss://<domaine>/ws?family=<id>&device=<id>`. Une requête
 
 1. Serveur → appareil : `challenge` `{"nonce": "<256 bits base64url>"}`.
 2. Appareil → serveur, dans les 10 s :
-   - `auth` `{"signature"}` : signature ECDSA P-256 / SHA-256 (DER, base64url) de
+   - `auth` `{"signature", "app"}` (`app` facultatif : version de l'application, affichée dans l'administration) : signature ECDSA P-256 / SHA-256 (DER, base64url) de
      `"babyphone-auth-v1\n" + family + "\n" + device + "\n" + nonce` avec la clé Keystore de l'appareil ;
    - ou, pour créer la famille, `enroll` `{"token", "publicKey", "signature"}` : `token` = code d'enrôlement du NAS (généré au premier lancement et affiché dans son journal ; casse, espaces et tirets ignorés), `publicKey` = clé X.509 (base64url). Le premier appareil (le téléphone bébé) devient propriétaire de la famille.
 3. Serveur → appareil : `welcome` `{"peers": ["id", …], "iceServers": [{"urls", "username", "credential"}]}` (relais STUN/TURN intégré au serveur, identifiants valables 24 h), ou `error` puis fermeture.

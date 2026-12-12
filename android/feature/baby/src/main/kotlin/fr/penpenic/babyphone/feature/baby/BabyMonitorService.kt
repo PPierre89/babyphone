@@ -20,6 +20,7 @@ import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -30,12 +31,14 @@ import fr.penpenic.babyphone.core.crypto.AndroidLinkKeyStore
 import fr.penpenic.babyphone.core.crypto.LinkKeys
 import fr.penpenic.babyphone.core.crypto.PairingProof
 import fr.penpenic.babyphone.core.crypto.Secrets
+import fr.penpenic.babyphone.core.data.AppInfo
 import fr.penpenic.babyphone.core.data.BabyphoneStore
 import fr.penpenic.babyphone.core.data.DeviceRole
 import fr.penpenic.babyphone.core.data.LocalConfig
 import fr.penpenic.babyphone.core.data.PairedDevice
 import fr.penpenic.babyphone.core.data.Sensitivity
 import fr.penpenic.babyphone.core.detection.LoudnessDetector
+import fr.penpenic.babyphone.core.detection.MotionDetector
 import fr.penpenic.babyphone.core.ui.SoundLevel
 import fr.penpenic.babyphone.core.detection.SoundDetector
 import fr.penpenic.babyphone.core.detection.SoundKind
@@ -85,6 +88,8 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import org.webrtc.AudioTrack
 import java.net.Inet4Address
+import org.webrtc.VideoFrame
+import org.webrtc.VideoSink
 
 /**
  * Service au premier plan du téléphone bébé.
@@ -107,6 +112,13 @@ class BabyMonitorService : LifecycleService() {
     private val store by lazy { BabyphoneStore.get(this) }
     private val identity by lazy { AndroidDeviceKeyStore.get(this) }
     private val detector = SoundDetector()
+    private val motionDetector = MotionDetector()
+    private var motionSink: VideoSink? = null
+    private var motionActive = false
+
+    @Volatile
+    private var lastMotionFrameAt = 0L
+    private val sensors by lazy { RoomSensors(this) }
 
     @Volatile
     private var config: LocalConfig? = null
@@ -168,6 +180,7 @@ class BabyMonitorService : LifecycleService() {
         if (!started) {
             started = true
             acquireLocks()
+            sensors.start()
             lullaby = LullabyPlayer(lifecycleScope) { lifecycleScope.launch(serial) { onLullabyStopped() } }
             lifecycleScope.launch(serial) { startMonitoring() }
         }
@@ -197,7 +210,9 @@ class BabyMonitorService : LifecycleService() {
         remote?.stop()
         sessions.values.forEach { it.media.close() }
         links.values.forEach { it.close() }
+        motionSink?.let { sink -> camera?.track?.removeSink(sink) }
         camera?.close()
+        sensors.stop()
         microphone?.dispose()
         engine?.dispose()
         releaseLocks()
@@ -245,6 +260,7 @@ class BabyMonitorService : LifecycleService() {
         val previous = config
         config = cfg
         detector.marginDb = cfg.sensitivity.marginDb
+        updateMotion(cfg)
         if (cfg.deviceName != announcedName) announce(cfg)
         // Un parent retiré perd immédiatement l'accès.
         val parents = cfg.parents.map { it.id }.toSet()
@@ -338,7 +354,7 @@ class BabyMonitorService : LifecycleService() {
         val session = sessions.remove(key) ?: return
         session.media.close()
         if (talkers.remove(key) != null) updateTalk()
-        if (sessions.values.none { it.video }) closeCamera()
+        if (sessions.values.none { it.video } && !motionActive) closeCamera()
         updateListeners()
         if (sessions.isEmpty() && started) startLocalCapture()
         broadcastStatus()
@@ -372,6 +388,45 @@ class BabyMonitorService : LifecycleService() {
         camera?.close()
         camera = null
         BabyMonitorState.update { it.copy(cameraOn = false) }
+    }
+
+    // --- Détection de mouvement (caméra, rien n'est enregistré) ---
+
+    private fun updateMotion(cfg: LocalConfig) {
+        motionDetector.minChangedFraction = cfg.motionSensitivity.motionFraction
+        val wanted = cfg.motionDetection && hasPermission(Manifest.permission.CAMERA)
+        if (wanted == motionActive) return
+        if (wanted) {
+            val cam = ensureCamera() ?: return
+            val sink = VideoSink { frame -> analyseFrame(frame) }
+            cam.track.addSink(sink)
+            motionSink = sink
+            motionDetector.reset()
+            motionActive = true
+        } else {
+            motionSink?.let { sink -> camera?.track?.removeSink(sink) }
+            motionSink = null
+            motionActive = false
+            if (sessions.values.none { it.video }) closeCamera()
+        }
+        BabyMonitorState.update { it.copy(motionOn = motionActive) }
+    }
+
+    /** Fil de la caméra : une image toutes les 330 ms au plus, convertie puis analysée, jamais conservée. */
+    private fun analyseFrame(frame: VideoFrame) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastMotionFrameAt < MotionDetector.MIN_INTERVAL_MS) return
+        lastMotionFrameAt = now
+        val i420 = frame.buffer.toI420() ?: return
+        val motion = try {
+            motionDetector.process(i420.dataY, i420.width, i420.height, i420.strideY, now)
+        } finally {
+            i420.release()
+        } ?: return
+        val at = System.currentTimeMillis()
+        BabyMonitorState.update { it.copy(lastMotionAtMillis = at) }
+        val percent = Math.round(motion.changedFraction * 1000) / 10.0
+        lifecycleScope.launch(serial) { broadcast(AlertPayload(AlertPayload.KIND_MOTION, percent, at).toMessage()) }
     }
 
     private fun broadcast(message: SignalingMessage) {
@@ -466,6 +521,7 @@ class BabyMonitorService : LifecycleService() {
             scope = lifecycleScope,
             enrollmentToken = { config?.takeIf { !it.remoteEnrolled }?.enrollmentToken },
             onEnrolled = { lifecycleScope.launch { config = store.update { it.copy(enrollmentToken = null, remoteEnrolled = true) } } },
+            appVersion = AppInfo.version(this),
         )
         signaling.onOnline = { lifecycleScope.launch(serial) { syncRemoteDevices() } }
         remoteHub = RemoteLinkHub(
@@ -537,6 +593,12 @@ class BabyMonitorService : LifecycleService() {
                 }
             }
             CommandPayload.TALK -> if (from != null) setTalking(from, command.on == true)
+            CommandPayload.MOTION -> {
+                val level = Sensitivity.entries.firstOrNull { it.name == command.level }
+                lifecycleScope.launch {
+                    store.update { it.copy(motionDetection = command.on ?: it.motionDetection, motionSensitivity = level ?: it.motionSensitivity) }
+                }
+            }
             CommandPayload.LEVELS -> if (from != null) {
                 if (command.on == true) levelSubscribers += from else levelSubscribers -= from
                 hasLevelSubscribers = levelSubscribers.isNotEmpty()
@@ -684,6 +746,10 @@ class BabyMonitorService : LifecycleService() {
             detectionPaused = detector.paused,
             sensitivity = config?.sensitivity?.name,
             camera = camera != null,
+            motion = motionActive,
+            motionSensitivity = config?.motionSensitivity?.name,
+            lightLux = sensors.lux?.let { Math.round(it) },
+            temperatureC = sensors.temperature?.let { Math.round(it * 10) / 10.0 },
         )
     }
 

@@ -4,11 +4,14 @@ import kotlinx.serialization.Serializable
 
 enum class DeviceRole { BABY, PARENT }
 
-/** Sensibilité de la détection : écart (dB) au-dessus du bruit de fond de la chambre. */
-enum class Sensitivity(val marginDb: Double) {
-    LOW(18.0),
-    MEDIUM(12.0),
-    HIGH(7.0),
+/**
+ * Sensibilité de la détection : écart (dB) au-dessus du bruit de fond de la chambre pour le son,
+ * proportion de l'image qui doit bouger pour le mouvement.
+ */
+enum class Sensitivity(val marginDb: Double, val motionFraction: Double) {
+    LOW(18.0, 0.06),
+    MEDIUM(12.0, 0.025),
+    HIGH(7.0, 0.01),
 }
 
 /** Ce qui déclenche une notification sur le téléphone parent. */
@@ -58,6 +61,11 @@ data class LocalConfig(
     val alertFilter: AlertFilter = AlertFilter.ANY_NOISE,
     val listenMode: ListenMode = ListenMode.CONTINUOUS,
     val useFrontCamera: Boolean = false,
+    /** Côté bébé : détection de mouvement par la caméra (désactivée par défaut : la caméra reste allumée). */
+    val motionDetection: Boolean = false,
+    val motionSensitivity: Sensitivity = Sensitivity.MEDIUM,
+    /** Côté parent : amplification du son reçu (1 = normal), pour entendre un bébé qui chuchote. */
+    val listenGain: Double = 1.0,
     val paired: List<PairedDevice> = emptyList(),
 ) {
     fun device(id: String): PairedDevice? = paired.firstOrNull { it.id == id }

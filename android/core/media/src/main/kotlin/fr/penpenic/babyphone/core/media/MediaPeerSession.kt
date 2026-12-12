@@ -61,6 +61,18 @@ class MediaPeerSession(
     @Volatile
     private var remoteAudio: AudioTrack? = null
 
+    @Volatile
+    private var playbackGain = 1.0
+
+    /**
+     * Amplification du son reçu (1 = normal, jusqu'à 10) : « écoute renforcée » pour entendre un bébé
+     * qui chuchote. Elle amplifie aussi le bruit de fond.
+     */
+    fun setPlaybackGain(gain: Double) {
+        playbackGain = gain.coerceIn(0.0, 10.0)
+        remoteAudio?.setVolume(playbackGain)
+    }
+
     private val peer: PeerConnection = engine.createPeerConnection(
         object : PeerConnection.Observer {
             override fun onIceCandidate(candidate: IceCandidate) {
@@ -82,7 +94,10 @@ class MediaPeerSession(
             override fun onTrack(transceiver: RtpTransceiver) {
                 when (val track = transceiver.receiver.track()) {
                     is VideoTrack -> _remoteVideo.value = track
-                    is AudioTrack -> remoteAudio = track
+                    is AudioTrack -> {
+                        track.setVolume(playbackGain)
+                        remoteAudio = track
+                    }
                 }
             }
 

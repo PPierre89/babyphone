@@ -21,7 +21,10 @@ import fr.penpenic.babyphone.core.crypto.AndroidDeviceKeyStore
 import fr.penpenic.babyphone.core.crypto.AndroidLinkKeyStore
 import fr.penpenic.babyphone.core.crypto.Secrets
 import fr.penpenic.babyphone.core.data.AlertFilter
+import fr.penpenic.babyphone.core.data.AppInfo
 import fr.penpenic.babyphone.core.data.BabyphoneStore
+import fr.penpenic.babyphone.core.data.journal.JournalKind
+import fr.penpenic.babyphone.core.data.journal.JournalStore
 import fr.penpenic.babyphone.core.data.ListenMode
 import fr.penpenic.babyphone.core.data.PairedDevice
 import fr.penpenic.babyphone.core.media.EngineRole
@@ -53,7 +56,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -79,6 +84,14 @@ class ParentListenService : LifecycleService() {
     private val serial = Dispatchers.Default.limitedParallelism(1)
 
     private val store by lazy { BabyphoneStore.get(this) }
+    private val journal by lazy { JournalStore.get(this) }
+
+    /** Téléphone bébé écouté, pour le journal. */
+    @Volatile
+    private var journalBaby: String? = null
+
+    /** Le téléphone bébé a été signalé injoignable : son retour sera noté au journal. */
+    private var reportedLost = false
     private val identity by lazy { AndroidDeviceKeyStore.get(this) }
     private var engine: WebRtcEngine? = null
     private var microphone: AudioTrack? = null
@@ -122,6 +135,11 @@ class ParentListenService : LifecycleService() {
                 return@launch
             }
             ParentListenState.update { it.copy(babyName = baby.name) }
+            if (journalBaby != baby.id) {
+                journalBaby?.let { journal.record(JournalKind.STOP, it) }
+                journal.record(JournalKind.START, baby.id)
+                journalBaby = baby.id
+            }
             listenForever(baby)
         }
         // Si le système tue le service, il le relance avec la même demande : l'écoute ne doit
@@ -130,6 +148,7 @@ class ParentListenService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        journalBaby?.let { journal.record(JournalKind.STOP, it) }
         loop?.cancel()
         remote?.stop()
         microphone?.dispose()
@@ -160,6 +179,10 @@ class ParentListenService : LifecycleService() {
                 hadLink = true
                 attempt = 0
                 unreachableSince = null
+                if (reportedLost) {
+                    reportedLost = false
+                    journal.record(JournalKind.BACK, baby.id)
+                }
                 getSystemService(NotificationManager::class.java).cancel(LOST_NOTIFICATION_ID)
                 runLink(audio, link)
             }
@@ -172,7 +195,11 @@ class ParentListenService : LifecycleService() {
                     transport = null, video = null, latencyMs = null, lossPercent = null, talking = false,
                 )
             }
-            if (unreachable) notifyLost()
+            if (unreachable) {
+                if (!reportedLost) journal.record(JournalKind.LOST, baby.id)
+                reportedLost = true
+                notifyLost()
+            }
             delay(BACKOFF_MS[minOf(attempt++, BACKOFF_MS.lastIndex)])
         }
     }
@@ -224,7 +251,7 @@ class ParentListenService : LifecycleService() {
         remoteKey = url to family
         lifecycleScope.launch {
             val cfg = store.current()
-            val signaling = RemoteSignaling(url, family, cfg.deviceId, identity, lifecycleScope)
+            val signaling = RemoteSignaling(url, family, cfg.deviceId, identity, lifecycleScope, appVersion = AppInfo.version(this@ParentListenService))
             hub = RemoteLinkHub(signaling, cfg.deviceId, { id -> if (id == baby.id) AndroidLinkKeyStore.cipher(id) else null }, lifecycleScope)
             remote = signaling
             signaling.start()
@@ -257,6 +284,7 @@ class ParentListenService : LifecycleService() {
             if (!wantMedia()) return
             val ice = if (link.transport == Transport.REMOTE) (remote?.state?.value as? RemoteState.Online)?.iceServers.orEmpty() else emptyList()
             val media = MediaPeerSession(audio, ice, link::send)
+            media.setPlaybackGain(store.current().listenGain)
             session = media
             sessionJobs = listOf(
                 launch {
@@ -335,6 +363,9 @@ class ParentListenService : LifecycleService() {
                 }
             }
         }
+        val gain = launch {
+            store.config.map { it.listenGain }.distinctUntilChanged().collect { session?.setPlaybackGain(it) }
+        }
         val levels = launch {
             ParentListenState.levelsWanted.collect { wanted ->
                 link.send(CommandPayload(action = CommandPayload.LEVELS, on = wanted).toMessage())
@@ -347,6 +378,7 @@ class ParentListenService : LifecycleService() {
             requests.cancel()
             incoming.cancel()
             levels.cancel()
+            gain.cancel()
             audio.setMicrophoneMuted(true)
             ParentListenState.clearLevel()
             sessionJobs.forEach { it.cancel() }
@@ -368,6 +400,7 @@ class ParentListenService : LifecycleService() {
         val battery = status.battery ?: return
         if (battery <= LOW_BATTERY && status.charging == false && !batteryWarned) {
             batteryWarned = true
+            journalBaby?.let { journal.record(JournalKind.BATTERY, it, "$battery %") }
             notify(BATTERY_NOTIFICATION_ID, getString(R.string.parent_battery_title), getString(R.string.parent_battery_text, battery), listenAction = false)
         } else if (battery > LOW_BATTERY + 5 || status.charging == true) {
             batteryWarned = false
@@ -379,6 +412,12 @@ class ParentListenService : LifecycleService() {
         if (alert.at <= lastAlertAt) return
         lastAlertAt = alert.at
         ParentListenState.update { it.copy(lastAlert = alert) }
+        val kind = when (alert.kind) {
+            AlertPayload.KIND_CRY -> JournalKind.CRY
+            AlertPayload.KIND_MOTION -> JournalKind.MOTION
+            else -> JournalKind.NOISE
+        }
+        journalBaby?.let { journal.record(kind, it, at = alert.at) }
         val filter = store.current().alertFilter
         val cry = alert.kind == AlertPayload.KIND_CRY
         val notify = when (filter) {
@@ -391,7 +430,14 @@ class ParentListenService : LifecycleService() {
         val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(alert.at))
         notify(
             ALERT_NOTIFICATION_ID,
-            getString(if (cry) R.string.parent_alert_cry else R.string.parent_alert_noise, name),
+            getString(
+                when (kind) {
+                    JournalKind.CRY -> R.string.parent_alert_cry
+                    JournalKind.MOTION -> R.string.parent_alert_motion
+                    else -> R.string.parent_alert_noise
+                },
+                name,
+            ),
             getString(R.string.parent_alert_text, time),
             listenAction = ParentListenState.snapshot.value.status != ListenStatus.LISTENING,
         )

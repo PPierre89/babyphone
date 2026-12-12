@@ -23,8 +23,10 @@ Application babyphone pour Android : un vieux téléphone posé dans la chambre 
 | Détection des pleurs (distinguée des autres bruits), sensibilité réglable | Alerte si le téléphone bébé est injoignable ou sa batterie faible |
 | Vidéo à la demande | Parler au bébé (appui maintenu) |
 | Veilleuse pilotable à distance | Berceuses et bruits blanc, rose, brun, vagues, cœur, avec minuterie |
-| Plusieurs parents, plusieurs chambres | Écoute hors de la maison via le NAS (relais TURN) |
-| Administration web du NAS : état, enrôlement par QR code, appareils, journal | |
+| Indicateur de bruit en direct, seuil adapté au bruit de fond | Détection de mouvement par la caméra (analysée sur le téléphone bébé) |
+| Journal de la nuit : réveils, activité, plus long calme, partage | Luminosité (et température si capteur) de la chambre |
+| Écoute renforcée, mode nuit, photo, image dans l'image | Plusieurs parents, plusieurs chambres |
+| Écoute hors de la maison via le NAS (relais TURN) | Administration web du NAS : diagnostic, appareils, statistiques, journal |
 
 ## État
 
@@ -142,3 +144,4 @@ Modèle de menace, mesures et résultats de l'audit : [docs/securite.md](docs/se
 - [0013 — Interface d'administration du NAS](docs/adr/0013-administration-nas.md)
 - [0014 — Seuil adaptatif, indicateur de bruit, anti-écho et écran du téléphone bébé](docs/adr/0014-detection-adaptative-echo-veille.md)
 - [0015 — Versions publiées automatiquement à chaque fusion](docs/adr/0015-versions-automatiques.md)
+- [0016 — Fonctions alignées sur la concurrence](docs/adr/0016-parite-concurrence.md)
