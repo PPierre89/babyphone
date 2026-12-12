@@ -1,0 +1,17 @@
+{{define "content"}}
+<section class="card">
+  <h2>Diagnostic <small>vérifié {{when .At}}</small></h2>
+  <p class="hint">Tout ce qui conditionne l'écoute hors de la maison, dans l'ordre où l'on dépanne. Rechargez la page pour relancer les vérifications.</p>
+  <ul class="checks">
+  {{range .Checks}}
+    <li class="check {{.Status}}">
+      <span class="mark" aria-hidden="true">{{if eq .Status "ok"}}✓{{else if eq .Status "bad"}}✗{{else if eq .Status "warn"}}!{{else}}i{{end}}</span>
+      <div>
+        <strong>{{.Title}}</strong> <span class="detail">{{.Detail}}</span>
+        {{with .Hint}}<p class="hint">{{.}}</p>{{end}}
+      </div>
+    </li>
+  {{end}}
+  </ul>
+</section>
+{{end}}

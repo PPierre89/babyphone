@@ -7,7 +7,7 @@
   <section class="card">
     <h2>Serveur</h2>
     <dl>
-      <dt>Version</dt><dd>{{.Version}}</dd>
+      <dt>Version</dt><dd>{{.Version}}{{with .Update}} · <a class="warn" href="{{$.ReleasesURL}}" rel="noreferrer">{{.}} disponible</a>{{end}}</dd>
       <dt>En marche depuis</dt><dd>{{.Uptime}}</dd>
       <dt>Téléphones connectés</dt><dd>{{.Connections}}</dd>
       {{if .Domain}}
@@ -67,9 +67,9 @@
       <tbody>
       {{range .Devices}}
       <tr>
-        <td>{{if .Name}}{{.Name}}{{else}}<span class="muted">sans nom</span>{{end}} <small class="muted">{{short .ID}}</small></td>
+        <td>{{if .Name}}{{.Name}}{{else}}<span class="muted">sans nom</span>{{end}} <small class="muted">{{short .ID}}</small>{{with .Version}}<br><small>application {{.}}</small>{{end}}</td>
         <td>{{if .Owner}}Téléphone bébé{{else}}Parent{{end}}</td>
-        <td>{{if .Blocked}}<span class="bad">bloqué</span>{{else if .Online}}<span class="good">● connecté</span> <small>depuis {{when .Since}}</small>{{else}}<span class="muted">○ hors ligne</span>{{end}}</td>
+        <td>{{if .Blocked}}<span class="bad">bloqué</span>{{else if .Online}}<span class="good">● connecté</span> <small>depuis {{when .Since}}</small>{{else}}<span class="muted">○ hors ligne</span>{{if not .LastSeen.IsZero}} <small>vu {{when .LastSeen}}</small>{{end}}{{end}}</td>
         <td class="right">
           {{if .Online}}
           <form method="post" action="/device" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="family" value="{{$family}}"><input type="hidden" name="device" value="{{.ID}}"><button name="action" value="disconnect">Déconnecter</button></form>
@@ -95,7 +95,27 @@
 </section>
 
 <section class="card">
-  <h2>Journal <small>(depuis le dernier démarrage)</small></h2>
+  <h2>Activité des 7 derniers jours</h2>
+  <table class="stats">
+    <thead><tr><th>Jour</th><th class="right">Connexions</th><th class="right">Alertes relayées</th><th class="right">Sessions relais 4G</th><th class="right">Refus</th></tr></thead>
+    <tbody>
+    {{range .Stats}}<tr><td>{{day .Day}}</td><td class="right">{{.Connections}}</td><td class="right">{{.Alerts}}</td><td class="right">{{.Relays}}</td><td class="right">{{if .Refusals}}<span class="bad">{{.Refusals}}</span>{{else}}0{{end}}</td></tr>{{end}}
+    </tbody>
+  </table>
+  <p class="hint">Alertes relayées : celles qui passent par le NAS (parent hors du Wi-Fi). Leur contenu reste chiffré, le NAS ne voit que leur nombre.</p>
+</section>
+
+<section class="card">
+  <h2>Journal <small>(conservé entre les redémarrages)</small></h2>
+  <form method="get" action="/" class="filter">
+    <label for="kind">Afficher</label>
+    <select id="kind" name="kind">
+      <option value="">tous les événements</option>
+      {{range .Kinds}}<option value="{{.}}"{{if eq . $.Kind}} selected{{end}}>{{.}}</option>{{end}}
+    </select>
+    <button>Filtrer</button>
+    <a href="/events.csv">Télécharger le journal (CSV)</a>
+  </form>
   {{if not .Events}}<p class="muted">Rien pour l'instant.</p>{{else}}
   <table class="log">
     <thead><tr><th>Heure</th><th>Événement</th><th>Famille</th><th>Appareil</th><th>Détail</th></tr></thead>

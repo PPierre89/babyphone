@@ -80,6 +80,7 @@ type Hub struct {
 	store    *Store
 	enroll   *Enrollment
 	events   *EventLog
+	stats    *Stats // facultatif (nil dans les tests)
 	log      *slog.Logger
 	// enrolls limite les tentatives d'enrôlement, tous appareils confondus (code deviné par force brute).
 	enrolls *rate.Limiter
@@ -250,6 +251,7 @@ func errorMessage(code string) Message {
 // refuse envoie la raison du refus puis ferme la connexion.
 func (h *Hub) refuse(ctx context.Context, conn *websocket.Conn, family, device, code string) {
 	h.events.Add(eventRefused, family, device, code)
+	h.stats.Add(statRefusal)
 	data, _ := json.Marshal(errorMessage(code))
 	wctx, cancel := context.WithTimeout(ctx, h.cfg.Limits.WriteTimeout)
 	_ = conn.Write(wctx, websocket.MessageText, data)
@@ -259,69 +261,81 @@ func (h *Hub) refuse(ctx context.Context, conn *websocket.Conn, family, device, 
 
 // authenticate envoie un défi et vérifie la réponse : signature d'un appareil connu (auth),
 // ou création de la famille par son premier appareil avec le code d'enrôlement (enroll).
-// Renvoie le code d'erreur à transmettre, ou "" si l'appareil est accepté.
-func (h *Hub) authenticate(ctx context.Context, conn *websocket.Conn, family, device string) string {
+// Renvoie le code d'erreur à transmettre (ou "" si l'appareil est accepté) et la version de l'application déclarée.
+func (h *Hub) authenticate(ctx context.Context, conn *websocket.Conn, family, device string) (code, app string) {
+	code, app = h.checkAuth(ctx, conn, family, device)
+	if !appVersionPattern.MatchString(app) {
+		app = ""
+	}
+	return code, app
+}
+
+// appVersionPattern : version de l'application, affichée telle quelle dans l'administration.
+var appVersionPattern = regexp.MustCompile(`^[0-9A-Za-z.+_-]{1,40}$`)
+
+func (h *Hub) checkAuth(ctx context.Context, conn *websocket.Conn, family, device string) (string, string) {
 	nonce := newNonce()
 	challenge, _ := json.Marshal(Message{Type: "challenge", Payload: json.RawMessage(`{"nonce":"` + nonce + `"}`)})
 	wctx, cancel := context.WithTimeout(ctx, h.cfg.Limits.WriteTimeout)
 	err := conn.Write(wctx, websocket.MessageText, challenge)
 	cancel()
 	if err != nil {
-		return "unauthorized"
+		return "unauthorized", ""
 	}
 
 	actx, cancel := context.WithTimeout(ctx, h.cfg.AuthTimeout)
 	defer cancel()
 	_, data, err := conn.Read(actx)
 	if err != nil {
-		return "unauthorized"
+		return "unauthorized", ""
 	}
 	var msg Message
 	var p struct {
 		Signature string `json:"signature"`
 		Token     string `json:"token"`
 		PublicKey string `json:"publicKey"`
+		App       string `json:"app"` // version de l'application (facultative, pour l'administration)
 	}
 	if json.Unmarshal(data, &msg) != nil || json.Unmarshal(msg.Payload, &p) != nil {
-		return "unauthorized"
+		return "unauthorized", ""
 	}
 
 	switch msg.Type {
 	case "auth":
 		key, ok := h.store.Key(family, device)
 		if !ok {
-			return "unknown_device"
+			return "unknown_device", ""
 		}
 		if !verifySignature(key, family, device, nonce, p.Signature) {
-			return "unauthorized"
+			return "unauthorized", ""
 		}
 		if h.store.IsBlocked(family, device) {
-			return "blocked"
+			return "blocked", ""
 		}
-		return ""
+		return "", p.App
 	case "enroll":
 		if !h.enrolls.Allow() || !h.enroll.Accepts(p.Token) {
 			h.log.Warn("enrôlement refusé", "family", family)
-			return "enrollment_refused"
+			return "enrollment_refused", ""
 		}
 		if !verifySignature(p.PublicKey, family, device, nonce, p.Signature) {
-			return "unauthorized"
+			return "unauthorized", ""
 		}
 		if err := h.store.Enroll(family, device, p.PublicKey); err != nil {
 			if errors.Is(err, errFamilyExists) {
-				return "family_exists"
+				return "family_exists", ""
 			}
 			h.log.Error("enregistrement impossible", "error", err)
-			return "unauthorized"
+			return "unauthorized", ""
 		}
 		if h.store.IsBlocked(family, device) {
-			return "blocked"
+			return "blocked", ""
 		}
 		h.log.Info("famille enrôlée", "family", family, "device", device)
 		h.events.Add(eventEnroll, family, device, "")
-		return ""
+		return "", p.App
 	default:
-		return "unauthorized"
+		return "unauthorized", ""
 	}
 }
 
@@ -385,7 +399,8 @@ func (h *Hub) serve(ctx context.Context, conn *websocket.Conn, family, device st
 	defer cancel()
 	conn.SetReadLimit(h.cfg.Limits.MaxMessageBytes)
 
-	if code := h.authenticate(ctx, conn, family, device); code != "" {
+	code, app := h.authenticate(ctx, conn, family, device)
+	if code != "" {
 		h.refuse(ctx, conn, family, device, code)
 		return
 	}
@@ -396,9 +411,18 @@ func (h *Hub) serve(ctx context.Context, conn *websocket.Conn, family, device st
 		return
 	}
 	defer h.leave(c)
-	h.log.Info("appareil connecté", "family", family, "device", device)
-	h.events.Add(eventConnect, family, device, "")
-	defer h.events.Add(eventDisconnect, family, device, "")
+	h.log.Info("appareil connecté", "family", family, "device", device, "app", app)
+	detail := ""
+	if app != "" {
+		detail = "application " + app
+	}
+	h.events.Add(eventConnect, family, device, detail)
+	h.stats.Add(statConnection)
+	_ = h.store.Seen(family, device, app, time.Now())
+	defer func() {
+		_ = h.store.Seen(family, device, "", time.Now())
+		h.events.Add(eventDisconnect, family, device, "")
+	}()
 
 	go h.writeLoop(ctx, c)
 
@@ -434,6 +458,9 @@ func (h *Hub) serve(ctx context.Context, conn *websocket.Conn, family, device st
 		if msg.To != "" && !validID(msg.To) {
 			h.deliver(c, errorMessage("invalid_recipient"))
 			continue
+		}
+		if msg.Type == "alert" {
+			h.stats.Add(statAlert)
 		}
 		h.route(c, msg)
 	}
