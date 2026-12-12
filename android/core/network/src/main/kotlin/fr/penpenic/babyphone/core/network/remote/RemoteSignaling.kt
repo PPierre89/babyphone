@@ -59,6 +59,8 @@ class RemoteSignaling(
     private val scope: CoroutineScope,
     private val enrollmentToken: () -> String? = { null },
     private val onEnrolled: () -> Unit = {},
+    /** Version de l'application, affichée dans l'administration du NAS (aucune autre donnée). */
+    private val appVersion: String? = null,
     private val client: OkHttpClient = defaultClient(),
 ) {
     init {
@@ -167,10 +169,17 @@ class RemoteSignaling(
                             put("token", JsonPrimitive(token))
                             put("publicKey", JsonPrimitive(Secrets.b64(identity.publicKey())))
                             put("signature", JsonPrimitive(signature))
+                            appVersion?.let { put("app", JsonPrimitive(it)) }
                         },
                     )
                 } else {
-                    SignalingMessage(type = SignalingMessage.AUTH, payload = buildJsonObject { put("signature", JsonPrimitive(signature)) })
+                    SignalingMessage(
+                        type = SignalingMessage.AUTH,
+                        payload = buildJsonObject {
+                            put("signature", JsonPrimitive(signature))
+                            appVersion?.let { put("app", JsonPrimitive(it)) }
+                        },
+                    )
                 }
                 ws.send(reply.encode())
             }

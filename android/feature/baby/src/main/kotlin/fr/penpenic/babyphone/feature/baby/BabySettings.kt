@@ -39,7 +39,13 @@ import fr.penpenic.babyphone.core.data.Sensitivity
 import fr.penpenic.babyphone.feature.pairing.QrScanner
 import kotlinx.coroutines.launch
 
-/** Réglages du téléphone bébé : nom, sensibilité, caméra, accès à distance, parents appairés. */
+internal fun sensitivityLabel(level: Sensitivity): Int = when (level) {
+    Sensitivity.LOW -> R.string.baby_sensitivity_low
+    Sensitivity.MEDIUM -> R.string.baby_sensitivity_medium
+    Sensitivity.HIGH -> R.string.baby_sensitivity_high
+}
+
+/** Réglages du téléphone bébé : nom, sensibilité, caméra, mouvement, accès à distance, parents appairés. */
 @Composable
 internal fun BabySettings(state: BabySnapshot) {
     val context = LocalContext.current
@@ -70,17 +76,7 @@ internal fun BabySettings(state: BabySnapshot) {
                 FilterChip(
                     selected = cfg.sensitivity == level,
                     onClick = { edit { it.copy(sensitivity = level) } },
-                    label = {
-                        Text(
-                            stringResource(
-                                when (level) {
-                                    Sensitivity.LOW -> R.string.baby_sensitivity_low
-                                    Sensitivity.MEDIUM -> R.string.baby_sensitivity_medium
-                                    Sensitivity.HIGH -> R.string.baby_sensitivity_high
-                                },
-                            ),
-                        )
-                    },
+                    label = { Text(stringResource(sensitivityLabel(level))) },
                 )
             }
         }
@@ -88,6 +84,25 @@ internal fun BabySettings(state: BabySnapshot) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.baby_front_camera), modifier = Modifier.weight(1f))
             Switch(checked = cfg.useFrontCamera, onCheckedChange = { front -> edit { it.copy(useFrontCamera = front) } })
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.baby_motion))
+                Text(stringResource(R.string.baby_motion_hint), style = MaterialTheme.typography.bodySmall)
+            }
+            Switch(checked = cfg.motionDetection, onCheckedChange = { on -> edit { it.copy(motionDetection = on) } })
+        }
+        if (cfg.motionDetection) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Sensitivity.entries.forEach { level ->
+                    FilterChip(
+                        selected = cfg.motionSensitivity == level,
+                        onClick = { edit { it.copy(motionSensitivity = level) } },
+                        label = { Text(stringResource(sensitivityLabel(level))) },
+                    )
+                }
+            }
         }
     }
 

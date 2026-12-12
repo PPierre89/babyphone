@@ -215,7 +215,8 @@ func TestEmbeddedTURNAllocation(t *testing.T) {
 	}
 	cfg.TURNListen = probe.LocalAddr().String()
 	_ = probe.Close()
-	server, _, err := startTURN(cfg, public, logger)
+	stats, _ := OpenStats("")
+	server, _, err := startTURN(cfg, public, logger, func() { stats.Add(statRelay) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,6 +247,9 @@ func TestEmbeddedTURNAllocation(t *testing.T) {
 		t.Fatalf("allocation refusée : %v", err)
 	}
 	defer relay.Close()
+	if stats.LastRelay().IsZero() || stats.Last(1)[0].Relays != 1 {
+		t.Errorf("relais ouvert non compté : %+v", stats.Last(1))
+	}
 	addr := relay.LocalAddr().(*net.UDPAddr)
 	if addr.IP.String() != "203.0.113.7" || addr.Port < 50100 || addr.Port > 50110 {
 		t.Fatalf("adresse relais inattendue : %v", addr)

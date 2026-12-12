@@ -58,3 +58,28 @@ table.log td { font-size: 13px; }
 footer { max-width: 1080px; margin: 0 auto; padding: 0 24px 32px; color: var(--muted); font-size: 12px; }
 .fp { word-break: break-all; }
 @media (max-width: 600px) { main { padding: 14px; } .card { padding: 14px; } th:nth-child(2), td:nth-child(2) { display: none; } }
+a.warn { color: var(--warn); }
+select { font: inherit; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--line); background: #121118; color: var(--text); }
+form.filter { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
+form.filter label { margin: 0; }
+form.filter button { margin: 0; }
+table.stats td { font-variant-numeric: tabular-nums; }
+ul.checks { list-style: none; padding: 0; margin: 0; }
+li.check { display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+li.check:last-child { border-bottom: 0; }
+li.check .mark { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 13px; border: 1px solid var(--line); }
+li.check.ok .mark { color: var(--good); border-color: var(--good); }
+li.check.warn .mark { color: var(--warn); border-color: var(--warn); }
+li.check.bad .mark { color: var(--bad); border-color: var(--bad); }
+li.check.info .mark { color: var(--muted); }
+li.check .detail { color: var(--muted); }
+li.check p.hint { margin: 4px 0 0; }
+/* Thème clair si le navigateur est en mode clair (la nuit, le thème sombre reste le défaut). */
+@media (prefers-color-scheme: light) {
+  :root { --bg: #f7f4ef; --card: #ffffff; --line: #e4ddd3; --text: #24201c; --muted: #6f675e; --accent: #9a5300; --accent-ink: #ffffff; --good: #2f7d47; --bad: #b3261e; --warn: #8a5a00; color-scheme: light; }
+  input[type=password], select { background: #fbfaf8; }
+  button { background: #f1ece5; }
+  .alert.ok { background: #e8f4ec; border-color: #b9dcc3; }
+  .alert.warn { background: #fbf1dc; border-color: #ecd39c; }
+  .alert.error { background: #fbe7e5; border-color: #efb8b3; }
+}

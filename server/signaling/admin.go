@@ -11,6 +11,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"embed"
+	"encoding/csv"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -55,6 +56,8 @@ type Runtime struct {
 	store   *Store
 	enroll  *Enrollment
 	events  *EventLog
+	stats   *Stats        // facultatif
+	updates *updateStatus // facultatif (UPDATE_CHECK=false)
 }
 
 // Admin est l'interface d'administration du NAS.
@@ -70,6 +73,9 @@ type Admin struct {
 	fingerprint string
 	logins      *rate.Limiter
 	pages       map[string]*template.Template
+	// lookupIP et probe : résolution DNS et appel HTTPS de la page Diagnostic (remplacés dans les tests).
+	lookupIP func(ctx context.Context, host string) ([]net.IP, error)
+	probe    func(ctx context.Context, url string) error
 
 	mu       sync.Mutex
 	hash     []byte
@@ -83,7 +89,10 @@ type adminSession struct {
 }
 
 func newAdmin(rt *Runtime, log *slog.Logger) (*Admin, error) {
-	a := &Admin{rt: rt, log: log, logins: rate.NewLimiter(rate.Every(6*time.Second), 5), sessions: map[string]*adminSession{}}
+	a := &Admin{
+		rt: rt, log: log, logins: rate.NewLimiter(rate.Every(6*time.Second), 5), sessions: map[string]*adminSession{},
+		lookupIP: defaultLookupIP, probe: defaultProbe,
+	}
 	var err error
 	if a.cert, a.fingerprint, err = loadOrCreateAdminCert(rt.cfg.DataDir); err != nil {
 		return nil, fmt.Errorf("certificat de l'administration : %w", err)
@@ -92,8 +101,8 @@ func newAdmin(rt *Runtime, log *slog.Logger) (*Admin, error) {
 		return nil, fmt.Errorf("mot de passe de l'administration : %w", err)
 	}
 	a.pages = map[string]*template.Template{}
-	funcs := template.FuncMap{"short": shortID, "when": frenchTime}
-	for _, page := range []string{"login", "dashboard", "password"} {
+	funcs := template.FuncMap{"short": shortID, "when": frenchTime, "day": frenchDay}
+	for _, page := range []string{"login", "dashboard", "password", "diagnostic"} {
 		t, err := template.New("layout.html").Funcs(funcs).ParseFS(adminFiles, "admin/layout.html", "admin/"+page+".html")
 		if err != nil {
 			return nil, err
@@ -131,6 +140,8 @@ func (a *Admin) routes() http.Handler {
 	mux.HandleFunc("POST /login", a.login)
 	mux.HandleFunc("POST /logout", a.authed(a.logout))
 	mux.HandleFunc("GET /{$}", a.authed(a.dashboard))
+	mux.HandleFunc("GET /diagnostic", a.authed(a.diagnosticPage))
+	mux.HandleFunc("GET /events.csv", a.authed(a.eventsCSV))
 	mux.HandleFunc("GET /enrollment.png", a.authed(a.enrollmentQR))
 	mux.HandleFunc("POST /enrollment", a.authed(a.enrollmentAction))
 	mux.HandleFunc("POST /device", a.authed(a.deviceAction))
@@ -280,7 +291,8 @@ var adminMessages = map[string]string{
 type deviceRow struct {
 	ID, Name               string
 	Owner, Blocked, Online bool
-	Since                  time.Time
+	Since, LastSeen        time.Time
+	Version                string
 }
 
 type familyRow struct {
@@ -306,6 +318,12 @@ func (a *Admin) dashboard(w http.ResponseWriter, r *http.Request, s *adminSessio
 		"Fixed":       fixed,
 		"Fingerprint": a.fingerprint,
 		"Initial":     a.initialPassword() != "",
+		"Stats":       rt.stats.Last(7),
+		"Kinds":       eventKinds,
+		"ReleasesURL": releasesPage,
+	}
+	if latest, _, _ := rt.updates.get(); updateAvailable(version, latest) {
+		data["Update"] = latest
 	}
 	if rt.cfg.Domain != "" {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
@@ -339,30 +357,75 @@ func (a *Admin) dashboard(w http.ResponseWriter, r *http.Request, s *adminSessio
 			if isOnline {
 				row.Online++
 			}
-			row.Devices = append(row.Devices, deviceRow{ID: d.ID, Name: d.Name, Owner: d.Owner, Blocked: d.Blocked, Online: isOnline, Since: since})
+			row.Devices = append(row.Devices, deviceRow{
+				ID: d.ID, Name: d.Name, Owner: d.Owner, Blocked: d.Blocked, Online: isOnline, Since: since,
+				LastSeen: d.LastSeen, Version: d.Version,
+			})
 		}
 		families = append(families, row)
 	}
 	data["Families"] = families
 
-	type eventRow struct {
-		At                   time.Time
-		Kind, Family, Device string
-		Detail               string
-	}
+	kind := r.URL.Query().Get("kind")
+	data["Kind"] = kind
 	var events []eventRow
-	for i, e := range rt.events.Recent() {
-		if i == 60 {
+	for _, e := range rt.events.Recent() {
+		if kind != "" && e.Kind != kind {
+			continue
+		}
+		events = append(events, a.eventRow(e))
+		if len(events) == 100 {
 			break
 		}
-		device := rt.store.Name(e.Family, e.Device)
-		if device == "" {
-			device = shortID(e.Device)
-		}
-		events = append(events, eventRow{At: e.At, Kind: e.Kind, Family: shortID(e.Family), Device: device, Detail: e.Detail})
 	}
 	data["Events"] = events
 	a.render(w, "dashboard", data)
+}
+
+type eventRow struct {
+	At                   time.Time
+	Kind, Family, Device string
+	Detail               string
+}
+
+func (a *Admin) eventRow(e Event) eventRow {
+	device := a.rt.store.Name(e.Family, e.Device)
+	if device == "" {
+		device = shortID(e.Device)
+	}
+	return eventRow{At: e.At, Kind: e.Kind, Family: shortID(e.Family), Device: device, Detail: e.Detail}
+}
+
+// eventsCSV télécharge tout le journal conservé (tableur). Aucune donnée sensible : connexions et actions.
+func (a *Admin) eventsCSV(w http.ResponseWriter, _ *http.Request, _ *adminSession) {
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="babyphone-journal.csv"`)
+	_, _ = w.Write([]byte("\ufeff")) // BOM : accents corrects à l'ouverture dans Excel
+	out := csv.NewWriter(w)
+	out.Comma = ';'
+	_ = out.Write([]string{"Date", "Événement", "Famille", "Appareil", "Détail"})
+	for _, e := range a.rt.events.Recent() {
+		row := a.eventRow(e)
+		_ = out.Write([]string{e.At.Local().Format("2006-01-02 15:04:05"), csvSafe(row.Kind), csvSafe(e.Family), csvSafe(row.Device), csvSafe(row.Detail)})
+	}
+	out.Flush()
+}
+
+// csvSafe neutralise les formules : un nom d'appareil commençant par « = » ne doit pas s'exécuter dans un tableur.
+func csvSafe(s string) string {
+	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
+		return "'" + s
+	}
+	return s
+}
+
+func (a *Admin) diagnosticPage(w http.ResponseWriter, r *http.Request, s *adminSession) {
+	a.render(w, "diagnostic", map[string]any{
+		"CSRF":        s.csrf,
+		"Fingerprint": a.fingerprint,
+		"Checks":      a.diagnostics(r.Context()),
+		"At":          time.Now(),
+	})
 }
 
 // enrollmentURI est lu par le téléphone bébé (Réglages → Accès à distance → Scanner le QR code du NAS).
@@ -575,6 +638,17 @@ func frenchTime(t time.Time) string {
 		return t.Format("15:04:05")
 	}
 	return fmt.Sprintf("%d %s %d, %s", t.Day(), frenchMonths[t.Month()-1], t.Year(), t.Format("15:04"))
+}
+
+var frenchWeekdays = [...]string{"dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."}
+
+// frenchDay transforme « 2026-12-12 » en « sam. 12 déc. ».
+func frenchDay(day string) string {
+	t, err := time.ParseInLocation("2006-01-02", day, time.Local)
+	if err != nil {
+		return day
+	}
+	return fmt.Sprintf("%s %d %s", frenchWeekdays[t.Weekday()], t.Day(), frenchMonths[t.Month()-1])
 }
 
 func frenchDuration(d time.Duration) string {

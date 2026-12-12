@@ -1,6 +1,18 @@
 package fr.penpenic.babyphone.feature.parent
 
 import android.Manifest
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import fr.penpenic.babyphone.core.network.BabyStatus
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -48,6 +60,9 @@ import fr.penpenic.babyphone.core.network.AlertPayload
 import fr.penpenic.babyphone.core.network.CommandPayload
 import fr.penpenic.babyphone.core.network.Transport
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import org.webrtc.EglBase
 import org.webrtc.RendererCommon
 import org.webrtc.SurfaceViewRenderer
@@ -73,15 +88,20 @@ internal fun ListeningDashboard(snapshot: ListenSnapshot) {
         onPauseOrDispose { ParentListenState.setDashboardVisible(false) }
     }
 
+    var nightMode by remember { mutableStateOf(false) }
     StatusCard(snapshot, now)
 
     val connected = snapshot.status == ListenStatus.LISTENING || snapshot.status == ListenStatus.WATCHING
-    if (connected) NoiseCard(now)
+    if (connected) {
+        NoiseCard(now)
+        OutlinedButton(onClick = { nightMode = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.parent_night_mode)) }
+    }
     if (!unrestricted) BackgroundCard()
+    if (nightMode) NightModeOverlay(snapshot, now) { nightMode = false }
 
     val video = snapshot.video
     val egl = ParentListenState.eglBase
-    if (video != null && egl != null) BabyVideo(video, egl)
+    if (video != null && egl != null) BabyVideo(video, egl, Modifier.fillMaxWidth().aspectRatio(4f / 3f))
 
     if (connected) {
         Card(Modifier.fillMaxWidth()) {
@@ -102,6 +122,7 @@ internal fun ListeningDashboard(snapshot: ListenSnapshot) {
         BabyControls(snapshot)
     }
 
+    JournalCard(snapshot.babyId, now)
     Metrics(snapshot, now)
     OutlinedButton(onClick = { ParentListenService.stop(context) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.parent_stop)) }
 }
@@ -159,6 +180,7 @@ private fun StatusCard(snapshot: ListenSnapshot, now: Long) {
     val alarming = snapshot.status == ListenStatus.UNREACHABLE
     val recent = snapshot.lastAlert?.takeIf { now - it.at < 60_000 }
     val crying = recent?.kind == AlertPayload.KIND_CRY
+    val connected = snapshot.status == ListenStatus.LISTENING || snapshot.status == ListenStatus.WATCHING
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = when {
@@ -171,8 +193,12 @@ private fun StatusCard(snapshot: ListenSnapshot, now: Long) {
             Text(snapshot.babyName.orEmpty(), style = MaterialTheme.typography.bodyMedium)
             Text(statusText, style = MaterialTheme.typography.headlineSmall)
             if (recent != null) {
-                Text(stringResource(if (crying) R.string.parent_crying_now else R.string.parent_noise_now), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(alertNowText(recent.kind)), style = MaterialTheme.typography.titleMedium)
+            } else if (connected) {
+                val since = snapshot.lastAlert?.at ?: snapshot.startedAtMillis
+                since?.let { Text(stringResource(R.string.parent_calm_since, formatDuration(now - it)), style = MaterialTheme.typography.bodyMedium) }
             }
+            snapshot.baby?.let { baby -> roomText(baby)?.let { Text(it, style = MaterialTheme.typography.bodySmall) } }
             snapshot.transport?.let { transport ->
                 Text(
                     when {
@@ -272,6 +298,88 @@ private fun BabyControls(snapshot: ListenSnapshot) {
                 }
             }
             if (baby.detectionPaused) Text(stringResource(R.string.parent_detection_paused), style = MaterialTheme.typography.bodySmall)
+
+            ToggleRow(stringResource(R.string.parent_motion), baby.motion) { on ->
+                ParentListenState.request(ParentRequest.Command(CommandPayload(CommandPayload.MOTION, on = on)))
+            }
+            if (baby.motion) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("LOW" to R.string.parent_sensitivity_low, "MEDIUM" to R.string.parent_sensitivity_medium, "HIGH" to R.string.parent_sensitivity_high).forEach { (level, label) ->
+                        FilterChip(
+                            selected = baby.motionSensitivity == level,
+                            onClick = { ParentListenState.request(ParentRequest.Command(CommandPayload(CommandPayload.MOTION, on = true, level = level))) },
+                            label = { Text(stringResource(label)) },
+                        )
+                    }
+                }
+            } else {
+                Text(stringResource(R.string.parent_motion_hint), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+private fun alertNowText(kind: String): Int = when (kind) {
+    AlertPayload.KIND_CRY -> R.string.parent_crying_now
+    AlertPayload.KIND_MOTION -> R.string.parent_motion_now
+    else -> R.string.parent_noise_now
+}
+
+/** « Chambre : pénombre (12 lx) · 21,5 °C », selon les capteurs du téléphone bébé. */
+@Composable
+private fun roomText(baby: BabyStatus): String? {
+    val parts = buildList {
+        baby.lightLux?.let { lux ->
+            val label = stringResource(
+                when {
+                    lux < 5 -> R.string.parent_room_dark
+                    lux < 50 -> R.string.parent_room_dim
+                    lux < 300 -> R.string.parent_room_lit
+                    else -> R.string.parent_room_bright
+                },
+            )
+            add("$label ($lux lx)")
+        }
+        baby.temperatureC?.let { add(String.format(Locale.FRANCE, "%.1f °C", it)) }
+    }
+    return if (parts.isEmpty()) null else stringResource(R.string.parent_room, parts.joinToString(" · "))
+}
+
+/**
+ * Mode nuit : écran noir, luminosité minimale, l'essentiel seulement (état, calme ou alerte, niveau sonore).
+ * L'écran reste allumé ; un appui revient au tableau de bord.
+ */
+@Composable
+private fun NightModeOverlay(snapshot: ListenSnapshot, now: Long, onExit: () -> Unit) {
+    Dialog(onDismissRequest = onExit, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val view = LocalView.current
+        val window = (view.parent as? DialogWindowProvider)?.window
+        DisposableEffect(window) {
+            view.keepScreenOn = true
+            window?.let { w -> w.attributes = w.attributes.also { it.screenBrightness = 0.01f } }
+            onDispose { view.keepScreenOn = false }
+        }
+        val level by ParentListenState.level.collectAsStateWithLifecycle()
+        val dim = Color.White.copy(alpha = 0.4f)
+        val amber = Color(0xFFFFB86B)
+        Box(Modifier.fillMaxSize().background(Color.Black).clickable(onClick = onExit), contentAlignment = Alignment.Center) {
+            Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(snapshot.babyName.orEmpty(), color = dim, style = MaterialTheme.typography.titleMedium)
+                val recent = snapshot.lastAlert?.takeIf { now - it.at < 60_000 }
+                when {
+                    snapshot.status == ListenStatus.UNREACHABLE || snapshot.status == ListenStatus.RECONNECTING ->
+                        Text(stringResource(R.string.parent_status_reconnecting), color = Color(0xFFFF8A80), style = MaterialTheme.typography.headlineSmall)
+                    recent != null -> Text(stringResource(alertNowText(recent.kind)), color = amber, style = MaterialTheme.typography.headlineSmall)
+                    else -> {
+                        val since = snapshot.lastAlert?.at ?: snapshot.startedAtMillis
+                        Text(since?.let { stringResource(R.string.parent_calm_since, formatDuration(now - it)) }.orEmpty(), color = dim, style = MaterialTheme.typography.headlineSmall)
+                    }
+                }
+                if (!level.isStale(now)) {
+                    LevelMeter(level, stringResource(R.string.parent_noise_title), showHistory = false, calm = dim, alert = amber.copy(alpha = 0.7f), track = Color.White.copy(alpha = 0.08f), marker = dim)
+                }
+                Text(stringResource(R.string.parent_night_mode_exit), color = Color.White.copy(alpha = 0.25f), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+            }
         }
     }
 }
@@ -293,7 +401,14 @@ private fun Metrics(snapshot: ListenSnapshot, now: Long) {
             stringResource(R.string.parent_metric_alert),
             snapshot.lastAlert?.let {
                 val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it.at))
-                stringResource(if (it.kind == AlertPayload.KIND_CRY) R.string.parent_alert_kind_cry else R.string.parent_alert_kind_noise, time)
+                stringResource(
+                    when (it.kind) {
+                        AlertPayload.KIND_CRY -> R.string.parent_alert_kind_cry
+                        AlertPayload.KIND_MOTION -> R.string.parent_alert_kind_motion
+                        else -> R.string.parent_alert_kind_noise
+                    },
+                    time,
+                )
             } ?: dash,
         )
     }
@@ -307,24 +422,61 @@ private fun Metric(label: String, value: String) {
     }
 }
 
-/** Image de la chambre, affichée avec le contexte OpenGL du moteur WebRTC. */
+/** Image de la chambre, affichée avec le contexte OpenGL du moteur WebRTC ; bouton photo en option. */
 @Composable
-private fun BabyVideo(track: VideoTrack, eglBase: EglBase) {
+internal fun BabyVideo(track: VideoTrack, eglBase: EglBase, modifier: Modifier = Modifier, photo: Boolean = true) {
+    val context = LocalContext.current
     var renderer by remember { mutableStateOf<SurfaceViewRenderer?>(null) }
-    AndroidView(
-        factory = { ctx ->
-            SurfaceViewRenderer(ctx).apply {
-                init(eglBase.eglBaseContext, null)
-                setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
-                renderer = this
-            }
-        },
-        onRelease = { it.release() },
-        modifier = Modifier.fillMaxWidth().aspectRatio(4f / 3f),
-    )
+    Box(modifier) {
+        AndroidView(
+            factory = { ctx ->
+                SurfaceViewRenderer(ctx).apply {
+                    init(eglBase.eglBaseContext, null)
+                    setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
+                    renderer = this
+                }
+            },
+            onRelease = { it.release() },
+            modifier = Modifier.fillMaxSize(),
+        )
+        if (photo) {
+            FilledTonalButton(
+                onClick = {
+                    val view = renderer ?: return@FilledTonalButton
+                    // Appelé une seule fois, sur le fil de rendu, avec l'image affichée.
+                    view.addFrameListener({ bitmap ->
+                        val saved = PhotoSaver.save(context, bitmap)
+                        view.post { Toast.makeText(context, if (saved) R.string.parent_photo_saved else R.string.parent_photo_failed, Toast.LENGTH_SHORT).show() }
+                    }, 1f)
+                },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
+            ) { Text(stringResource(R.string.parent_photo)) }
+        }
+    }
     DisposableEffect(track, renderer) {
         val sink = renderer
         sink?.let { track.addSink(it) }
         onDispose { sink?.let { val _ = runCatching { track.removeSink(it) } } }
     }
 }
+
+/** Contenu de la fenêtre « image dans l'image » : la vidéo seule, ou l'état si la vidéo est coupée. */
+@Composable
+fun ParentPictureInPicture() {
+    val snapshot by ParentListenState.snapshot.collectAsStateWithLifecycle()
+    val video = snapshot.video
+    val egl = ParentListenState.eglBase
+    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        if (video != null && egl != null) {
+            BabyVideo(video, egl, modifier = Modifier.fillMaxSize(), photo = false)
+        } else {
+            Text(snapshot.babyName.orEmpty(), color = Color.White)
+        }
+    }
+}
+
+/** La vidéo est affichée : l'application peut passer en image dans l'image quand on la quitte. */
+fun parentVideoActive(): Boolean = ParentListenState.snapshot.value.video != null
+
+/** Suit l'affichage de la vidéo, pour activer ou couper l'entrée automatique en image dans l'image. */
+fun parentVideoChanges(): Flow<Boolean> = ParentListenState.snapshot.map { it.video != null }.distinctUntilChanged()

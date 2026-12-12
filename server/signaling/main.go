@@ -49,7 +49,9 @@ type Config struct {
 	// ReverseProxy : un proxy inverse (Nginx Proxy Manager, Caddy…) occupe déjà le port 443 de la box et
 	// fournit le certificat. Le serveur ne demande alors aucun certificat et sert les téléphones sur ListenAddr.
 	ReverseProxy bool
-	ACMEEmail    string
+	// UpdateCheck : vérifier une fois par jour s'il existe une version plus récente (UPDATE_CHECK=false pour couper).
+	UpdateCheck bool
+	ACMEEmail   string
 	// DuckDNSToken : si le domaine est en .duckdns.org, le serveur met lui-même à jour son adresse.
 	DuckDNSToken string
 	// PublicIP : adresse annoncée par le relais TURN. Vide : déduite du domaine (ou de DuckDNS).
@@ -119,6 +121,10 @@ func configFromEnv() (Config, error) {
 	}
 	cfg.EnrollmentClosed, _ = strconv.ParseBool(os.Getenv("ENROLLMENT_CLOSED"))
 	cfg.ReverseProxy, _ = strconv.ParseBool(os.Getenv("REVERSE_PROXY"))
+	cfg.UpdateCheck = true
+	if v, err := strconv.ParseBool(os.Getenv("UPDATE_CHECK")); err == nil {
+		cfg.UpdateCheck = v
+	}
 	if v, ok := os.LookupEnv("ADMIN_ADDR"); ok {
 		cfg.AdminAddr = v
 		if off, _ := strconv.ParseBool(os.Getenv("ADMIN_DISABLED")); off || v == "off" {
@@ -280,12 +286,22 @@ func main() {
 		log.Error("code d'enrôlement illisible", "error", err)
 		os.Exit(1)
 	}
-	events := NewEventLog(200)
+	events, err := OpenEventLog(cfg.DataDir, 1000)
+	if err != nil {
+		log.Warn("journal précédent illisible, il repart de zéro", "error", err)
+		events = NewEventLog(1000)
+	}
+	stats, err := OpenStats(cfg.DataDir)
+	if err != nil {
+		log.Warn("statistiques illisibles, elles repartent de zéro", "error", err)
+		stats, _ = OpenStats("")
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	hub := NewHub(cfg, store, enroll, events, log)
+	hub.stats = stats
 	handler := NewHandler(cfg, hub)
 	servers := []*http.Server{{
 		Addr:              cfg.ListenAddr,
@@ -294,7 +310,12 @@ func main() {
 		MaxHeaderBytes:    8 << 10,
 	}}
 
-	rt := &Runtime{cfg: cfg, started: time.Now(), public: &publicAddress{}, hub: hub, store: store, enroll: enroll, events: events}
+	rt := &Runtime{cfg: cfg, started: time.Now(), public: &publicAddress{}, hub: hub, store: store, enroll: enroll, events: events, stats: stats}
+	go persistPeriodically(ctx, stats, store)
+	if cfg.UpdateCheck {
+		rt.updates = &updateStatus{}
+		go watchUpdates(ctx, rt.updates, log)
+	}
 	if cfg.Domain != "" {
 		go watchPublicAddress(ctx, cfg, rt.public, log)
 		if !cfg.ReverseProxy {
@@ -305,7 +326,10 @@ func main() {
 		}
 	}
 	if cfg.TURNListen != "" {
-		relay, generator, err := startTURN(cfg, rt.public, log)
+		relay, generator, err := startTURN(cfg, rt.public, log, func() {
+			stats.Add(statRelay)
+			events.Add(eventRelay, "", "", "session ouverte")
+		})
 		if err != nil {
 			log.Error("relais TURN impossible à démarrer", "error", err, "addr", cfg.TURNListen)
 			os.Exit(1)
@@ -355,8 +379,12 @@ func main() {
 	}
 	for range servers {
 		if err := <-errs; err != nil {
+			_ = stats.Flush()
+			_ = store.Flush()
 			log.Error("arrêt sur erreur", "error", err)
 			os.Exit(1)
 		}
 	}
+	_ = stats.Flush()
+	_ = store.Flush()
 }

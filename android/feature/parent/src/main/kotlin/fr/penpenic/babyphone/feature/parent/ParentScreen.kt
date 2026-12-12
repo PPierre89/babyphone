@@ -105,6 +105,9 @@ private fun Home(cfg: LocalConfig, onPair: () -> Unit) {
     }
     OutlinedButton(onClick = onPair, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.parent_pair_another)) }
 
+    // Le matin, après avoir arrêté la surveillance : le résumé de la nuit.
+    JournalCard(babyId = cfg.babies.singleOrNull()?.id, now = System.currentTimeMillis())
+
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.parent_settings), style = MaterialTheme.typography.titleMedium)
@@ -128,6 +131,17 @@ private fun Home(cfg: LocalConfig, onPair: () -> Unit) {
                     )
                 }
             }
+            Text(stringResource(R.string.parent_gain), style = MaterialTheme.typography.bodyMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(1.0 to R.string.parent_gain_normal, 2.0 to R.string.parent_gain_x2, 4.0 to R.string.parent_gain_x4).forEach { (gain, label) ->
+                    FilterChip(
+                        selected = cfg.listenGain == gain,
+                        onClick = { scope.launch { store.update { it.copy(listenGain = gain) } } },
+                        label = { Text(stringResource(label)) },
+                    )
+                }
+            }
+            Text(stringResource(R.string.parent_gain_hint), style = MaterialTheme.typography.bodySmall)
             var name by remember(cfg.deviceName) { mutableStateOf(cfg.deviceName) }
             OutlinedTextField(
                 value = name,

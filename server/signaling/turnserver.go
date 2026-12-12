@@ -19,16 +19,18 @@ const maxAllocations = 20
 // startTURN démarre le relais STUN/TURN intégré (UDP), utilisé quand les deux téléphones ne peuvent pas
 // se joindre directement (4G). Il ne voit que des paquets chiffrés (DTLS-SRTP).
 // Identifiants : format « REST » (expiration:appareil, HMAC-SHA1 du secret), délivrés après authentification.
-func startTURN(cfg Config, public *publicAddress, log *slog.Logger) (*turn.Server, *relayGenerator, error) {
+// onAllocate (facultatif) est appelé à chaque relais ouvert.
+func startTURN(cfg Config, public *publicAddress, log *slog.Logger, onAllocate func()) (*turn.Server, *relayGenerator, error) {
 	conn, err := net.ListenPacket("udp4", cfg.TURNListen)
 	if err != nil {
 		return nil, nil, err
 	}
 	generator := &relayGenerator{
-		public:  public,
-		minPort: cfg.RelayMinPort,
-		maxPort: cfg.RelayMaxPort,
-		limit:   maxAllocations,
+		public:     public,
+		minPort:    cfg.RelayMinPort,
+		maxPort:    cfg.RelayMaxPort,
+		limit:      maxAllocations,
+		onAllocate: onAllocate,
 	}
 	factory := logging.NewDefaultLoggerFactory()
 	factory.DefaultLogLevel = logging.LogLevelError
@@ -90,6 +92,8 @@ type relayGenerator struct {
 	minPort, maxPort int
 	limit            int32
 	active           atomic.Int32
+	// onAllocate est appelé à chaque relais ouvert (statistiques, journal) ; facultatif.
+	onAllocate func()
 }
 
 var errNoPublicAddress = errors.New("adresse publique encore inconnue")
@@ -119,6 +123,9 @@ func (g *relayGenerator) AllocatePacketConn(network string, _ int) (net.PacketCo
 		conn, err := net.ListenPacket(network, fmt.Sprintf(":%d", port))
 		if err != nil {
 			continue
+		}
+		if g.onAllocate != nil {
+			g.onAllocate()
 		}
 		return &countedConn{PacketConn: conn, release: func() { g.active.Add(-1) }}, &net.UDPAddr{IP: ip, Port: port}, nil
 	}

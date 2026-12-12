@@ -32,16 +32,31 @@ Seuls les téléphones appairés peuvent écouter. Pour retirer un téléphone (
 
 - **Écouter** : vous entendez la chambre en permanence, même écran éteint.
 - **Veille** : le son n'arrive pas en continu ; vous êtes prévenu dès que bébé pleure, avec un bouton **Écouter** dans la notification. Beaucoup plus économe en batterie et en données mobiles.
-- **Me prévenir pour** : *Tout bruit* (par défaut), *Pleurs* seulement, ou *Rien*.
+- **Me prévenir pour** : *Bruit ou mouvement* (par défaut), *Pleurs* seulement, ou *Rien*.
+- **Calme depuis…** : le temps écoulé depuis la dernière alerte. En dessous : la luminosité de la chambre (et sa température si le téléphone bébé a ce capteur, ce qui est rare).
+- **Mode nuit** : écran noir à luminosité minimale, avec l'essentiel (calme ou alerte, niveau sonore). Touchez l'écran pour en sortir.
 - **Bruit dans la chambre** : une jauge en direct, avec un trait qui marque le seuil d'alerte, et l'historique de la dernière minute. Elle fonctionne aussi en veille, sans écouter le son.
 - Si le téléphone bébé ne répond plus pendant 30 secondes, une notification prioritaire vous prévient.
 
 Pendant l'écoute :
 
-- **Vidéo** : allume la caméra du téléphone bébé, le temps que vous regardez.
+- **Vidéo** : allume la caméra du téléphone bébé, le temps que vous regardez. **Photo** enregistre l'image affichée dans votre galerie (*Images › Babyphone*). En quittant l'application, la vidéo continue dans une petite fenêtre (image dans l'image).
 - **Maintenir pour parler** : votre voix sort sur le téléphone bébé tant que vous appuyez. Le reste du temps, le téléphone bébé ne joue aucun son reçu.
 - **Veilleuse** : allume une lumière douce sur l'écran du téléphone bébé (l'application doit y être ouverte).
 - **Berceuses** : bruit rose, vagues, battements de cœur ou mélodies, avec arrêt automatique. La détection des pleurs est en pause pendant le son.
+- **Détection de mouvement** : la caméra du téléphone bébé reste allumée et prévient quand bébé bouge (3 sensibilités). L'image est analysée sur le téléphone bébé, rien n'est enregistré ni envoyé. Plus fiable avec la veilleuse ou une lumière tamisée ; le téléphone bébé chauffe un peu plus, gardez-le branché.
+
+Réglages du téléphone parent : **Volume d'écoute** *Renforcé ×2* ou *×4* pour entendre les sons faibles (le bruit de fond est amplifié aussi).
+
+## Journal de la nuit
+
+Le téléphone parent note chaque alerte (pleurs, bruit, mouvement), les coupures, la batterie faible du téléphone bébé, le début et la fin de la surveillance. Pour chaque nuit (de midi à midi) :
+
+- **Réveils avec pleurs** et **épisodes d'activité** (alertes à moins de 10 minutes d'écart), avec leur durée totale ;
+- **plus long calme** et **durée de surveillance** ;
+- la chronologie, à **partager** en texte (avec un pédiatre, par exemple).
+
+Le journal reste 14 jours sur le téléphone parent seulement, sans aucun son ni image ; *Effacer le journal* le supprime.
 
 ## Sensibilité
 
@@ -65,7 +80,7 @@ Il faut le NAS configuré ([deploy/README.md](../deploy/README.md)), puis :
 
 ## Vie privée
 
-- Rien n'est enregistré : ni le son, ni l'image.
+- Rien n'est enregistré : ni le son, ni l'image. La détection de mouvement analyse l'image sur le téléphone bébé sans la garder ; seules les photos que vous prenez vous-même sont enregistrées, dans votre galerie.
 - Le son, l'image, les alertes et les commandes sont chiffrés de bout en bout entre vos téléphones ; le NAS ne peut pas les lire.
 - Aucun compte, aucune publicité, aucun service Google requis.
 

@@ -76,4 +76,8 @@
     <string name="baby_remote_online">Connecté au NAS.</string>
     <string name="baby_remote_offline">NAS injoignable (%1$s). Nouvel essai automatique.</string>
     <string name="baby_remote_refused">Refusé par le NAS (%1$s). Vérifiez l\'adresse et le code d\'enrôlement, ou l\'administration du NAS (appareil bloqué, enrôlement fermé).</string>
+    <string name="baby_motion">Détection de mouvement</string>
+    <string name="baby_motion_hint">La caméra reste allumée et l\'image est analysée sur ce téléphone, sans rien enregistrer. Plus fiable avec la veilleuse ou une lumière tamisée.</string>
+    <string name="baby_motion_on">Détection de mouvement active</string>
+    <string name="baby_last_motion">Dernier mouvement à %1$s</string>
 </resources>

@@ -56,7 +56,7 @@ Résultat des tests automatisés au moment de l'audit : tous les tests Android (
 
 ## Risques résiduels
 
-- **Métadonnées visibles par le NAS** : qui est connecté, quand, le type des messages (une alerte reste visible comme « alerte », pas son contenu ; le rythme des messages `level` révèle quand un parent regarde l'indicateur de bruit) et, depuis l'administration (ADR 0013), les noms donnés aux téléphones. Acceptable pour un NAS personnel.
+- **Métadonnées visibles par le NAS** : qui est connecté, quand, le type des messages (une alerte reste visible comme « alerte », pas son contenu ; le rythme des messages `level` révèle quand un parent regarde l'indicateur de bruit), le nombre d'alertes relayées par jour, la version de l'application de chaque téléphone (ADR 0016) et, depuis l'administration (ADR 0013), les noms donnés aux téléphones. Acceptable pour un NAS personnel.
 - **Déni de service local** : un appareil du Wi-Fi peut saturer le port du téléphone bébé (6 connexions au plus, poignée de main limitée à 10 s). Le parent est alors alerté de la coupure.
 - **Détection heuristique** (ADR 0010) : un babyphone n'est pas un dispositif médical ; l'application le rappelle et propose l'alerte « tout bruit ».
 - **Téléphone parent perdu** : retirer ce téléphone depuis le téléphone bébé coupe immédiatement son accès (local et NAS).

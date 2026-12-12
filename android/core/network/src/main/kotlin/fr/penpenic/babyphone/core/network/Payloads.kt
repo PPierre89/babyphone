@@ -20,14 +20,25 @@ data class BabyStatus(
     val detectionPaused: Boolean = false,
     val sensitivity: String? = null,
     val camera: Boolean = false,
+    /** Détection de mouvement active, et sa sensibilité. */
+    val motion: Boolean = false,
+    val motionSensitivity: String? = null,
+    /** Lumière dans la chambre (lux), si le téléphone a un capteur de luminosité. */
+    val lightLux: Int? = null,
+    /** Température de la pièce (°C), seulement si le téléphone a un vrai capteur de température ambiante. */
+    val temperatureC: Double? = null,
 )
 
-/** Alerte du téléphone bébé : `kind` vaut [KIND_CRY] ou [KIND_NOISE]. */
+/**
+ * Alerte du téléphone bébé : `kind` vaut [KIND_CRY], [KIND_NOISE] ou [KIND_MOTION].
+ * Pour un mouvement, [levelDbfs] porte la part de l'image qui a bougé (en %).
+ */
 @Serializable
 data class AlertPayload(val kind: String, val levelDbfs: Double, val at: Long) {
     companion object {
         const val KIND_CRY = "cry"
         const val KIND_NOISE = "noise"
+        const val KIND_MOTION = "motion"
     }
 }
 
@@ -56,6 +67,9 @@ data class CommandPayload(
 
         /** Le parent affiche (`on = true`) ou quitte l'indicateur de bruit : le bébé envoie son niveau tant qu'il est affiché. */
         const val LEVELS = "levels"
+
+        /** Détection de mouvement : `on`, et `level` = sensibilité (LOW, MEDIUM, HIGH). */
+        const val MOTION = "motion"
     }
 }
 

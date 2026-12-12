@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"sync"
+	"time"
 )
 
 // Family regroupe les appareils autorisés d'une famille et leurs clés publiques (X.509, base64url).
@@ -18,14 +19,19 @@ type Family struct {
 	Names map[string]string `json:"names,omitempty"`
 	// Blocked : appareils bloqués par l'administrateur du NAS ; le téléphone bébé ne peut pas les réautoriser.
 	Blocked map[string]bool `json:"blocked,omitempty"`
+	// LastSeen et Versions : dernière connexion au NAS et version de l'application, pour l'administration.
+	LastSeen map[string]time.Time `json:"lastSeen,omitempty"`
+	Versions map[string]string    `json:"versions,omitempty"`
 }
 
 // DeviceView et FamilyView sont des copies destinées à l'affichage.
 type DeviceView struct {
-	ID      string
-	Name    string
-	Owner   bool
-	Blocked bool
+	ID       string
+	Name     string
+	Owner    bool
+	Blocked  bool
+	LastSeen time.Time
+	Version  string
 }
 
 type FamilyView struct {
@@ -38,6 +44,8 @@ type Store struct {
 	mu       sync.Mutex
 	path     string
 	families map[string]*Family
+	// seenDirty : dernières connexions à écrire (au plus toutes les 5 minutes, voir Flush), pour ménager le disque.
+	seenDirty bool
 }
 
 var (
@@ -150,7 +158,10 @@ func (s *Store) Families() []FamilyView {
 	for id, f := range s.families {
 		view := FamilyView{ID: id}
 		for dev := range f.Devices {
-			view.Devices = append(view.Devices, DeviceView{ID: dev, Name: f.Names[dev], Owner: dev == f.Owner, Blocked: f.Blocked[dev]})
+			view.Devices = append(view.Devices, DeviceView{
+				ID: dev, Name: f.Names[dev], Owner: dev == f.Owner, Blocked: f.Blocked[dev],
+				LastSeen: f.LastSeen[dev], Version: f.Versions[dev],
+			})
 		}
 		sort.Slice(view.Devices, func(i, j int) bool {
 			a, b := view.Devices[i], view.Devices[j]
@@ -203,16 +214,53 @@ func (s *Store) Sync(family, owner string, devices map[string]string, names map[
 			f.Names[id] = name
 		}
 	}
-	for id := range f.Blocked {
-		if _, ok := next[id]; !ok {
-			delete(f.Blocked, id)
-		}
+	for _, id := range removed {
+		delete(f.Blocked, id)
+		delete(f.LastSeen, id)
+		delete(f.Versions, id)
 	}
 	return removed, s.saveLocked()
 }
 
+// Seen note en mémoire la connexion (ou la déconnexion) d'un appareil connu, et la version de son application
+// si elle est donnée. L'écriture sur disque se fait avec la prochaine modification ou par Flush.
+func (s *Store) Seen(family, device, version string, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.families[family]
+	if f == nil {
+		return errUnknownDevice
+	}
+	if _, ok := f.Devices[device]; !ok {
+		return errUnknownDevice
+	}
+	if f.LastSeen == nil {
+		f.LastSeen = map[string]time.Time{}
+	}
+	f.LastSeen[device] = at.UTC().Truncate(time.Second)
+	if version != "" {
+		if f.Versions == nil {
+			f.Versions = map[string]string{}
+		}
+		f.Versions[device] = version
+	}
+	s.seenDirty = true
+	return nil
+}
+
+// Flush écrit les dernières connexions notées par Seen, s'il y en a.
+func (s *Store) Flush() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.seenDirty {
+		return nil
+	}
+	return s.saveLocked()
+}
+
 // saveLocked écrit atomiquement (fichier temporaire puis renommage), lisible par le seul service.
 func (s *Store) saveLocked() error {
+	s.seenDirty = false
 	data, err := json.MarshalIndent(s.families, "", "  ")
 	if err != nil {
 		return err
