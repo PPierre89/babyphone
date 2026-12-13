@@ -107,6 +107,7 @@ Voir [deploy/README.md](deploy/README.md).
 | [deploy/README.md](deploy/README.md) | Installer et mettre à jour le NAS |
 | [server/signaling/PROTOCOL.md](server/signaling/PROTOCOL.md) | Protocole de signalisation (NAS et Wi-Fi local) |
 | [docs/phase-1-test.md](docs/phase-1-test.md) | Tester l'écoute : latence, 8 h, coupures |
+| [docs/design/](docs/design/) | Charte graphique : lune-berceau, thèmes Nuit et Jour, halo, composants |
 | [docs/adr/](docs/adr/) | Décisions d'architecture |
 
 ## Versions

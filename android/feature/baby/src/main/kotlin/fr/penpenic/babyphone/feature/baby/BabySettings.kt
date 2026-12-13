@@ -1,5 +1,20 @@
 package fr.penpenic.babyphone.feature.baby
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import fr.penpenic.babyphone.core.ui.Aide
+import fr.penpenic.babyphone.core.ui.BabyphoneIcons
+import fr.penpenic.babyphone.core.ui.Bandeau
+import fr.penpenic.babyphone.core.ui.BoutonDiscret
+import fr.penpenic.babyphone.core.ui.BoutonTonal
+import fr.penpenic.babyphone.core.ui.Empreinte
+import fr.penpenic.babyphone.core.ui.Puces
+import fr.penpenic.babyphone.core.ui.Reglage
+import fr.penpenic.babyphone.core.ui.Separateur
+import fr.penpenic.babyphone.core.ui.theme.Babyphone
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -57,77 +72,57 @@ internal fun BabySettings(state: BabySnapshot) {
         scope.launch { store.update(transform) }
     }
 
-    Section(stringResource(R.string.baby_settings)) {
+    Section(stringResource(R.string.baby_settings), BabyphoneIcons.Reglages) {
         var name by remember(cfg.deviceName) { mutableStateOf(cfg.deviceName) }
         OutlinedTextField(
             value = name,
             onValueChange = { name = it.take(40) },
             label = { Text(stringResource(R.string.baby_name)) },
             singleLine = true,
+            shape = MaterialTheme.shapes.small,
             modifier = Modifier.fillMaxWidth(),
         )
         if (name.isNotBlank() && name != cfg.deviceName) {
-            TextButton(onClick = { edit { it.copy(deviceName = name.trim()) } }) { Text(stringResource(R.string.baby_save)) }
+            BoutonDiscret(stringResource(R.string.baby_save), onClick = { edit { it.copy(deviceName = name.trim()) } })
         }
 
-        Text(stringResource(R.string.baby_sensitivity), style = MaterialTheme.typography.bodyMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Sensitivity.entries.forEach { level ->
-                FilterChip(
-                    selected = cfg.sensitivity == level,
-                    onClick = { edit { it.copy(sensitivity = level) } },
-                    label = { Text(stringResource(sensitivityLabel(level))) },
-                )
-            }
-        }
-
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.baby_front_camera), modifier = Modifier.weight(1f))
-            Switch(checked = cfg.useFrontCamera, onCheckedChange = { front -> edit { it.copy(useFrontCamera = front) } })
-        }
-
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.baby_motion))
-                Text(stringResource(R.string.baby_motion_hint), style = MaterialTheme.typography.bodySmall)
-            }
-            Switch(checked = cfg.motionDetection, onCheckedChange = { on -> edit { it.copy(motionDetection = on) } })
-        }
+        Text(stringResource(R.string.baby_sensitivity), style = MaterialTheme.typography.titleSmall)
+        Puces(Sensitivity.entries.map { it to stringResource(sensitivityLabel(it)) }, cfg.sensitivity, { level -> edit { it.copy(sensitivity = level) } })
+        Separateur()
+        Reglage(stringResource(R.string.baby_front_camera), cfg.useFrontCamera, { front -> edit { it.copy(useFrontCamera = front) } })
+        Separateur()
+        Reglage(
+            stringResource(R.string.baby_motion),
+            cfg.motionDetection,
+            { on -> edit { it.copy(motionDetection = on) } },
+            aide = stringResource(R.string.baby_motion_hint),
+        )
         if (cfg.motionDetection) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Sensitivity.entries.forEach { level ->
-                    FilterChip(
-                        selected = cfg.motionSensitivity == level,
-                        onClick = { edit { it.copy(motionSensitivity = level) } },
-                        label = { Text(stringResource(sensitivityLabel(level))) },
-                    )
-                }
-            }
+            Puces(Sensitivity.entries.map { it to stringResource(sensitivityLabel(it)) }, cfg.motionSensitivity, { level -> edit { it.copy(motionSensitivity = level) } })
         }
     }
 
     RemoteSettings(cfg, state, ::edit)
 
-    Section(stringResource(R.string.baby_parents)) {
-        if (cfg.parents.isEmpty()) Text(stringResource(R.string.baby_no_parent), style = MaterialTheme.typography.bodySmall)
-        cfg.parents.forEach { parent ->
+    Section(stringResource(R.string.baby_parents), BabyphoneIcons.Telephone) {
+        if (cfg.parents.isEmpty()) Aide(stringResource(R.string.baby_no_parent))
+        cfg.parents.forEachIndexed { i, parent ->
+            if (i > 0) Separateur()
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.weight(1f)) {
-                    Text(parent.name)
-                    val fingerprint = Secrets.unb64(parent.publicKey)?.let(SignatureVerifier::fingerprint).orEmpty()
-                    Text(fingerprint, style = MaterialTheme.typography.bodySmall)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(parent.name, style = MaterialTheme.typography.titleSmall)
+                    Secrets.unb64(parent.publicKey)?.let(SignatureVerifier::fingerprint)?.let { Empreinte(it) }
                 }
-                TextButton(onClick = { scope.launch { store.forget(parent.id) } }) { Text(stringResource(R.string.baby_forget)) }
+                BoutonDiscret(stringResource(R.string.baby_forget), onClick = { scope.launch { store.forget(parent.id) } }, couleur = Babyphone.colors.corail)
             }
-            HorizontalDivider()
         }
     }
 }
 
 @Composable
 private fun RemoteSettings(cfg: LocalConfig, state: BabySnapshot, edit: ((LocalConfig) -> LocalConfig) -> Unit) {
-    Section(stringResource(R.string.baby_remote)) {
-        Text(stringResource(R.string.baby_remote_help), style = MaterialTheme.typography.bodySmall)
+    Section(stringResource(R.string.baby_remote), BabyphoneIcons.Nas) {
+        Aide(stringResource(R.string.baby_remote_help))
         // On accepte « monbebe.duckdns.org » aussi bien que « wss://… » ou « https://… ».
         var address by remember(cfg.serverUrl) { mutableStateOf(cfg.serverUrl?.removePrefix("wss://").orEmpty()) }
         val tokenField = rememberTextFieldState()
@@ -137,10 +132,8 @@ private fun RemoteSettings(cfg: LocalConfig, state: BabySnapshot, edit: ((LocalC
         val url = normalizeServerAddress(address)
 
         // Le plus simple : lire le QR code affiché par l'administration du NAS (adresse et code d'un coup).
-        OutlinedButton(onClick = { scanning = true; scanError = false }, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.baby_remote_scan))
-        }
-        if (scanError) Text(stringResource(R.string.baby_remote_scan_invalid), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        BoutonTonal(stringResource(R.string.baby_remote_scan), onClick = { scanning = true; scanError = false }, modifier = Modifier.fillMaxWidth(), icone = BabyphoneIcons.Appairer)
+        if (scanError) Bandeau(titre = stringResource(R.string.baby_remote_scan_invalid))
         if (scanning) {
             AlertDialog(
                 onDismissRequest = { scanning = false },
@@ -166,6 +159,7 @@ private fun RemoteSettings(cfg: LocalConfig, state: BabySnapshot, edit: ((LocalC
             label = { Text(stringResource(R.string.baby_remote_url)) },
             placeholder = { Text("monbebe.duckdns.org") },
             singleLine = true,
+            shape = MaterialTheme.shapes.small,
             isError = address.isNotEmpty() && url == null,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             modifier = Modifier.fillMaxWidth(),
@@ -173,15 +167,17 @@ private fun RemoteSettings(cfg: LocalConfig, state: BabySnapshot, edit: ((LocalC
         if (!cfg.remoteEnrolled) {
             OutlinedSecureTextField(
                 state = tokenField,
+                shape = MaterialTheme.shapes.small,
                 label = { Text(stringResource(R.string.baby_remote_token)) },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            BoutonTonal(
+                stringResource(R.string.baby_save),
                 enabled = url != null && (cfg.remoteEnrolled || token.length >= 16),
                 onClick = {
-                    val url = url ?: return@Button
+                    val url = url ?: return@BoutonTonal
                     edit { c ->
                         val changed = c.serverUrl != url
                         c.copy(
@@ -192,14 +188,19 @@ private fun RemoteSettings(cfg: LocalConfig, state: BabySnapshot, edit: ((LocalC
                     }
                     tokenField.clearText()
                 },
-            ) { Text(stringResource(R.string.baby_save)) }
+            )
             if (cfg.serverUrl != null) {
-                TextButton(onClick = { edit { it.copy(serverUrl = null, enrollmentToken = null, remoteEnrolled = false) } }) {
-                    Text(stringResource(R.string.baby_remote_disable))
-                }
+                BoutonDiscret(stringResource(R.string.baby_remote_disable), onClick = { edit { it.copy(serverUrl = null, enrollmentToken = null, remoteEnrolled = false) } })
             }
         }
-        Text(
+        val statusColor = when (state.remote) {
+            RemoteStatus.ONLINE -> Babyphone.colors.sauge
+            RemoteStatus.OFFLINE, RemoteStatus.REFUSED -> Babyphone.colors.corail
+            else -> Babyphone.colors.encreDouce
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(statusColor))
+            Text(
             when (state.remote) {
                 RemoteStatus.DISABLED -> stringResource(R.string.baby_remote_disabled)
                 RemoteStatus.CONNECTING -> stringResource(R.string.baby_remote_connecting)
@@ -207,9 +208,10 @@ private fun RemoteSettings(cfg: LocalConfig, state: BabySnapshot, edit: ((LocalC
                 RemoteStatus.OFFLINE -> stringResource(R.string.baby_remote_offline, state.remoteDetail.orEmpty())
                 RemoteStatus.REFUSED -> stringResource(R.string.baby_remote_refused, state.remoteDetail.orEmpty())
             },
-            color = if (state.remote == RemoteStatus.REFUSED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (state.remote == RemoteStatus.REFUSED) Babyphone.colors.corail else Babyphone.colors.encreDouce,
             style = MaterialTheme.typography.bodySmall,
-        )
+            )
+        }
     }
 }
 

@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Babyphone</string>
-    <string name="role_title">Comment ce téléphone sera-t-il utilisé ?</string>
-    <string name="role_baby">Téléphone bébé</string>
-    <string name="role_baby_desc">Reste dans la chambre, branché, et écoute.</string>
-    <string name="role_parent">Téléphone parent</string>
-    <string name="role_parent_desc">Reçoit les alertes et permet d\'écouter.</string>
+    <string name="role_title">À quoi servira ce téléphone ?</string>
+    <string name="role_baby">Il reste dans la chambre</string>
+    <string name="role_baby_desc">Branché près du lit, il écoute et prévient.</string>
+    <string name="role_parent">Il reste avec moi</string>
+    <string name="role_parent_desc">Il reçoit les alertes et permet d\'écouter.</string>
     <string name="role_change">Changer de rôle</string>
     <string name="role_change_confirm">La surveillance ou l\'écoute en cours sera arrêtée. Les appairages sont conservés.</string>
     <string name="role_cancel">Annuler</string>
-    <string name="app_version">Version %1$s</string>
+    <string name="role_footer">Le son et l\'image restent entre vos téléphones, chiffrés de bout en bout. Vous pourrez changer de rôle plus tard.</string>
 </resources>

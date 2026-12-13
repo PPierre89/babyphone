@@ -15,14 +15,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,9 +34,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
@@ -46,22 +48,43 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import fr.penpenic.babyphone.core.data.AppInfo
+import fr.penpenic.babyphone.core.data.BabyphoneStore
 import fr.penpenic.babyphone.core.data.BackgroundAccess
 import fr.penpenic.babyphone.core.detection.SoundKind
+import fr.penpenic.babyphone.core.ui.Aide
+import fr.penpenic.babyphone.core.ui.BabyphoneIcons
+import fr.penpenic.babyphone.core.ui.Bandeau
+import fr.penpenic.babyphone.core.ui.BoutonDanger
+import fr.penpenic.babyphone.core.ui.BoutonIcone
+import fr.penpenic.babyphone.core.ui.BoutonPrincipal
+import fr.penpenic.babyphone.core.ui.BoutonTonal
+import fr.penpenic.babyphone.core.ui.Carte
+import fr.penpenic.babyphone.core.ui.EnTete
 import fr.penpenic.babyphone.core.ui.LevelMeter
+import fr.penpenic.babyphone.core.ui.Sceau
+import fr.penpenic.babyphone.core.ui.SigneLumineux
 import fr.penpenic.babyphone.core.ui.SoundLevel
+import fr.penpenic.babyphone.core.ui.Ton
+import fr.penpenic.babyphone.core.ui.theme.Babyphone
+import fr.penpenic.babyphone.core.ui.theme.BabyphoneTextStyles
 import fr.penpenic.babyphone.feature.pairing.QrCodeImage
 import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
 
-/** Écran du téléphone bébé. */
+/**
+ * Écran du téléphone bébé, toujours en thème Nuit : il vit dans la chambre.
+ * L'ordre : l'état (le signe dans sa lueur), le niveau de bruit, ce qui demande attention, les gestes, les réglages.
+ */
 @Composable
-fun BabyScreen(modifier: Modifier = Modifier) {
+fun BabyScreen(onChangeRole: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val state by BabyMonitorState.snapshot.collectAsStateWithLifecycle()
     val level by BabyMonitorState.level.collectAsStateWithLifecycle()
+    val store = remember { BabyphoneStore.get(context) }
+    val config by store.config.collectAsStateWithLifecycle(initialValue = null)
     var micDenied by remember { mutableStateOf(false) }
     var unrestricted by remember { mutableStateOf(true) }
 
@@ -114,28 +137,48 @@ fun BabyScreen(modifier: Modifier = Modifier) {
             }
         },
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Text(stringResource(R.string.baby_title), style = MaterialTheme.typography.headlineMedium)
-            if (state.running) {
-                MonitorCard(state, level)
-                if (!unrestricted) BackgroundCard()
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = { BabyMonitorService.startPairing(context) }) { Text(stringResource(R.string.baby_pair_button)) }
-                    OutlinedButton(onClick = { BabyMonitorService.stop(context) }) { Text(stringResource(R.string.baby_stop)) }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            val roomName = config?.deviceName?.ifBlank { null }
+            EnTete(
+                titre = roomName ?: stringResource(R.string.baby_title),
+                surtitre = if (roomName != null) stringResource(R.string.baby_title) else null,
+                actions = { BoutonIcone(BabyphoneIcons.Echanger, stringResource(R.string.baby_change_role), onChangeRole) },
+            )
+            Column(
+                Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                if (state.running) {
+                    MonitorHero(state)
+                    MonitorLevel(state, level)
+                    if (!unrestricted) {
+                        Bandeau(
+                            titre = stringResource(R.string.baby_background_title),
+                            texte = stringResource(R.string.baby_background_text),
+                            action = stringResource(R.string.baby_background_button),
+                            onAction = { BackgroundAccess.request(context) },
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        BoutonTonal(stringResource(R.string.baby_pair_button), { BabyMonitorService.startPairing(context) }, Modifier.weight(1f), icone = BabyphoneIcons.Appairer)
+                        BoutonDanger(stringResource(R.string.baby_stop), { BabyMonitorService.stop(context) }, icone = BabyphoneIcons.Arret)
+                    }
+                    Aide(stringResource(R.string.baby_screen_on_hint))
+                    NightLightControls(state)
+                    LullabyControls(state)
+                } else {
+                    IdleHero()
+                    BoutonPrincipal(
+                        stringResource(R.string.baby_start),
+                        onClick = { launcher.launch(permissions) },
+                        modifier = Modifier.fillMaxWidth().shadow(24.dp, CircleShape, ambientColor = Babyphone.colors.ambre, spotColor = Babyphone.colors.ambre),
+                        icone = BabyphoneIcons.Ecoute,
+                    )
+                    if (micDenied) Bandeau(titre = stringResource(R.string.baby_mic_denied), icone = BabyphoneIcons.Micro)
                 }
-                NightLightControls(state)
-                LullabyControls(state)
-            } else {
-                Text(stringResource(R.string.baby_plug_hint), style = MaterialTheme.typography.bodyMedium)
-                Button(onClick = { launcher.launch(permissions) }, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.baby_start))
-                }
-                if (micDenied) Text(stringResource(R.string.baby_mic_denied), color = MaterialTheme.colorScheme.error)
+                BabySettings(state)
+                AppInfo.version(context)?.let { Aide(stringResource(R.string.baby_version, it), Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
             }
-            BabySettings(state)
         }
 
         when {
@@ -145,6 +188,72 @@ fun BabyScreen(modifier: Modifier = Modifier) {
     }
 
     if (dialogOpen) PairingDialog(state)
+}
+
+/** Avant de démarrer : le signe, une phrase, et où poser le téléphone. */
+@Composable
+private fun IdleHero() {
+    Column(Modifier.fillMaxWidth().padding(top = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SigneLumineux(taille = 136.dp, intensite = 0.6f)
+        Text(stringResource(R.string.baby_ready), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+        Text(stringResource(R.string.baby_plug_hint), style = MaterialTheme.typography.bodyMedium, color = Babyphone.colors.encreDouce, textAlign = TextAlign.Center)
+    }
+}
+
+/** Surveillance en cours : le signe dans sa lueur, qui écoute, et ce que fait la chambre. */
+@Composable
+private fun MonitorHero(state: BabySnapshot) {
+    val colors = Babyphone.colors
+    Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SigneLumineux()
+        Text(stringResource(R.string.baby_monitoring), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+        val listeners = state.localListeners + state.remoteListeners
+        Text(
+            buildString {
+                append(if (listeners == 0) stringResource(R.string.baby_no_listener) else pluralStringResource(R.plurals.baby_listeners, listeners, listeners))
+                if (state.remoteListeners > 0) append(", ").append(stringResource(R.string.baby_remote_listeners, state.remoteListeners))
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.encreDouce,
+            textAlign = TextAlign.Center,
+        )
+        if (state.parentTalking) EtatLigne(BabyphoneIcons.Micro, stringResource(R.string.baby_parent_talking), colors.lavande)
+        if (state.cameraOn) EtatLigne(BabyphoneIcons.Camera, stringResource(R.string.baby_camera_on), colors.ambre)
+        if (state.lullaby != null) EtatLigne(BabyphoneIcons.Berceuse, stringResource(R.string.baby_detection_paused), colors.encreDouce)
+    }
+}
+
+@Composable
+private fun EtatLigne(icone: ImageVector, texte: String, couleur: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(icone, contentDescription = null, tint = couleur, modifier = Modifier.size(18.dp))
+        Text(texte, style = MaterialTheme.typography.titleSmall, color = couleur)
+    }
+}
+
+/** Le niveau de bruit (l'horizon) et la dernière détection. */
+@Composable
+private fun MonitorLevel(state: BabySnapshot, level: SoundLevel) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LevelMeter(level, stringResource(R.string.baby_level_description))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                state.lastDetectionAtMillis?.let { at ->
+                    val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(at))
+                    if (state.lastDetectionKind == SoundKind.CRY) stringResource(R.string.baby_last_cry, time) else stringResource(R.string.baby_last_noise, time)
+                } ?: stringResource(R.string.baby_no_trigger),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.weight(1f),
+            )
+            if (state.motionOn) {
+                Aide(
+                    state.lastMotionAtMillis?.let { stringResource(R.string.baby_last_motion, DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it))) }
+                        ?: stringResource(R.string.baby_motion_on),
+                )
+            }
+        }
+        Aide(stringResource(R.string.baby_level, level.db.roundToInt(), (level.thresholdDbfs ?: 0.0).roundToInt()))
+    }
 }
 
 /** Écran allumé et luminosité imposée tant que la surveillance tourne (écran au premier plan). */
@@ -162,82 +271,36 @@ private fun WindowEffects(keepScreenOn: Boolean, brightness: Float?) {
     }
 }
 
-/** Écran noir, luminosité minimale : la surveillance continue, un appui réaffiche les commandes. */
+/**
+ * Veille : noir pur (pixels OLED éteints), luminosité minimale, un seul point ambre.
+ * La surveillance continue ; un appui réaffiche les commandes.
+ */
 @Composable
 private fun DimmedOverlay(state: BabySnapshot, level: SoundLevel, wake: () -> Unit) {
-    Box(Modifier.fillMaxSize().background(Color.Black).clickable(onClick = wake), contentAlignment = Alignment.BottomCenter) {
-        Column(Modifier.fillMaxWidth().padding(32.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            val dim = Color.White.copy(alpha = 0.35f)
+    val colors = Babyphone.colors
+    Box(Modifier.fillMaxSize().background(colors.noirVeille).clickable(onClick = wake), contentAlignment = Alignment.BottomCenter) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 48.dp), verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(10.dp).clip(CircleShape).background(colors.ambre.copy(alpha = 0.55f)))
+            val dim = colors.encre.copy(alpha = 0.32f)
             LevelMeter(
                 level = level,
                 description = stringResource(R.string.baby_level_description),
                 showHistory = false,
                 calm = dim,
-                alert = Color(0xFFFF9A3C).copy(alpha = 0.6f),
-                track = Color.White.copy(alpha = 0.08f),
+                alert = colors.ambre.copy(alpha = 0.5f),
+                track = colors.encre.copy(alpha = 0.06f),
                 marker = dim,
             )
-            Text(
-                if (state.parentTalking) stringResource(R.string.baby_parent_talking) else stringResource(R.string.baby_dimmed),
-                color = dim,
-                style = MaterialTheme.typography.bodySmall,
-                textAlign = TextAlign.Center,
-            )
-        }
-    }
-}
-
-@Composable
-private fun BackgroundCard() {
-    val context = LocalContext.current
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.baby_background_title), style = MaterialTheme.typography.titleMedium)
-            Text(stringResource(R.string.baby_background_text), style = MaterialTheme.typography.bodySmall)
-            Button(onClick = { BackgroundAccess.request(context) }) { Text(stringResource(R.string.baby_background_button)) }
+            Text(stringResource(R.string.baby_dimmed), color = dim, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+            if (state.parentTalking) {
+                Text(stringResource(R.string.baby_parent_talking), color = colors.lavande.copy(alpha = 0.55f), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+            }
         }
     }
 }
 
 private const val DIM_AFTER_MS = 30_000L
 private const val DIMMED_BRIGHTNESS = 0.01f
-
-@Composable
-private fun MonitorCard(state: BabySnapshot, level: SoundLevel) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.baby_monitoring), style = MaterialTheme.typography.titleMedium)
-            LevelMeter(level, stringResource(R.string.baby_level_description))
-            Text(
-                stringResource(R.string.baby_level, level.db.roundToInt(), (level.thresholdDbfs ?: 0.0).roundToInt()),
-                style = MaterialTheme.typography.bodySmall,
-            )
-            if (state.parentTalking) Text(stringResource(R.string.baby_parent_talking), color = MaterialTheme.colorScheme.primary)
-            if (state.motionOn) {
-                Text(
-                    state.lastMotionAtMillis?.let { stringResource(R.string.baby_last_motion, DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it))) }
-                        ?: stringResource(R.string.baby_motion_on),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            Text(
-                state.lastDetectionAtMillis?.let { at ->
-                    val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(at))
-                    if (state.lastDetectionKind == SoundKind.CRY) stringResource(R.string.baby_last_cry, time) else stringResource(R.string.baby_last_noise, time)
-                } ?: stringResource(R.string.baby_no_trigger),
-            )
-            val listeners = state.localListeners + state.remoteListeners
-            Text(
-                if (listeners == 0) stringResource(R.string.baby_no_listener) else pluralStringResource(R.plurals.baby_listeners, listeners, listeners),
-                style = MaterialTheme.typography.titleSmall,
-            )
-            if (state.remoteListeners > 0) Text(stringResource(R.string.baby_remote_listeners, state.remoteListeners), style = MaterialTheme.typography.bodySmall)
-            if (state.cameraOn) Text(stringResource(R.string.baby_camera_on), color = MaterialTheme.colorScheme.primary)
-            if (state.lullaby != null) Text(stringResource(R.string.baby_detection_paused), style = MaterialTheme.typography.bodySmall)
-            if (state.running) Text(stringResource(R.string.baby_screen_on_hint), style = MaterialTheme.typography.bodySmall)
-        }
-    }
-}
 
 @Composable
 private fun PairingDialog(state: BabySnapshot) {
@@ -249,14 +312,17 @@ private fun PairingDialog(state: BabySnapshot) {
     AlertDialog(
         onDismissRequest = close,
         confirmButton = { TextButton(onClick = close) { Text(stringResource(R.string.baby_pair_close)) } },
-        title = { Text(stringResource(R.string.baby_pair_title)) },
+        title = { Text(stringResource(R.string.baby_pair_title), style = MaterialTheme.typography.titleLarge) },
         text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 when {
-                    state.pairedParentName != null -> Text(stringResource(R.string.baby_pair_done, state.pairedParentName), textAlign = TextAlign.Center)
+                    state.pairedParentName != null -> {
+                        Sceau(stringResource(R.string.baby_pair_keys))
+                        Text(stringResource(R.string.baby_pair_done, state.pairedParentName), textAlign = TextAlign.Center)
+                    }
                     state.pairing != null -> {
-                        Text(stringResource(R.string.baby_pair_scan), textAlign = TextAlign.Center)
-                        QrCodeImage(state.pairing.toUri(), stringResource(R.string.baby_pair_title))
+                        Text(stringResource(R.string.baby_pair_scan), textAlign = TextAlign.Center, color = Babyphone.colors.encreDouce)
+                        Box(Modifier.clip(MaterialTheme.shapes.small)) { QrCodeImage(state.pairing.toUri(), stringResource(R.string.baby_pair_title), size = 248.dp) }
                         var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
                         LaunchedEffect(state.pairing) {
                             while (true) {
@@ -264,9 +330,15 @@ private fun PairingDialog(state: BabySnapshot) {
                                 delay(1_000)
                             }
                         }
-                        Text(stringResource(R.string.baby_pair_expires, (state.pairing.expiresAtEpochSec - now).coerceAtLeast(0)), style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            stringResource(R.string.baby_pair_expires, (state.pairing.expiresAtEpochSec - now).coerceAtLeast(0)),
+                            style = BabyphoneTextStyles.chiffres.copy(fontWeight = MaterialTheme.typography.bodyMedium.fontWeight),
+                            color = Babyphone.colors.encreDouce,
+                            textAlign = TextAlign.Center,
+                        )
+                        Sceau(stringResource(R.string.baby_pair_keys))
                     }
-                    state.pairingError != null -> Text(state.pairingError, color = MaterialTheme.colorScheme.error)
+                    state.pairingError != null -> Bandeau(titre = state.pairingError)
                 }
             }
         },
@@ -283,19 +355,14 @@ private fun NightLightOverlay(light: NightLight) {
         Text(
             stringResource(R.string.baby_night_light_tap),
             color = Color.Black.copy(alpha = 0.35f),
-            modifier = Modifier.padding(32.dp),
+            modifier = Modifier.padding(40.dp),
             style = MaterialTheme.typography.bodySmall,
         )
     }
 }
 
-/** Carte de section, couleur discrète la nuit. */
+/** Carte de section : surface, rayon 24, titre en Fraunces. */
 @Composable
-internal fun Section(title: String, content: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            content()
-        }
-    }
+internal fun Section(title: String, icone: ImageVector? = null, content: @Composable () -> Unit) {
+    Carte(titre = title, icone = icone) { content() }
 }
