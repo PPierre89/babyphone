@@ -1,22 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Icône adaptative : la lune-berceau (croissant crème, point ambre) dans sa lueur. Voir docs/design. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <path android:pathData="M54,51.8m-26,0a26,26 0 1,1 52,0a26,26 0 1,1 -52,0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="54"
+                android:centerY="51.8"
+                android:gradientRadius="26">
+                <item android:offset="0" android:color="#80F5A65B" />
+                <item android:offset="0.62" android:color="#1AF5A65B" />
+                <item android:offset="1" android:color="#00F5A65B" />
+            </gradient>
+        </aapt:attr>
+    </path>
     <group
-        android:scaleX="2.2"
-        android:scaleY="2.2"
-        android:translateX="27.6"
-        android:translateY="27.6">
+        android:scaleX="1.6"
+        android:scaleY="1.6"
+        android:translateX="15.6"
+        android:translateY="16.3">
         <path
-            android:fillColor="#FFFFF4E0"
-            android:pathData="M12.34,2.02C6.59,1.82 2,6.42 2,12c0,5.52 4.48,10 10,10c3.71,0 6.93,-2.02 8.66,-5.02C13.15,16.73 8.57,8.55 12.34,2.02z" />
+            android:fillColor="#FFF2EADC"
+            android:strokeColor="#FFF2EADC"
+            android:strokeWidth="1.4"
+            android:strokeLineJoin="round"
+            android:pathData="M11.888,14.538A13.5,13.5 0 1 0 36.112,14.538A12.2,12.2 0 1 1 11.888,14.538Z" />
         <path
-            android:fillColor="#FFFFF4E0"
-            android:pathData="M18,4l0.6,1.4l1.4,0.6l-1.4,0.6l-0.6,1.4l-0.6,-1.4l-1.4,-0.6l1.4,-0.6z" />
-        <path
-            android:fillColor="#FFFFF4E0"
-            android:pathData="M20.5,10l0.4,0.9l0.9,0.4l-0.9,0.4l-0.4,0.9l-0.4,-0.9l-0.9,-0.4l0.9,-0.4z" />
+            android:fillColor="#FFF5A65B"
+            android:pathData="M24,18.3a3.9,3.9 0 1,0 0,7.8a3.9,3.9 0 1,0 0,-7.8z" />
     </group>
 </vector>

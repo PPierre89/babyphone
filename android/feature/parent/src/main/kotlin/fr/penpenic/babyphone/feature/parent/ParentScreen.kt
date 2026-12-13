@@ -6,22 +6,18 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,18 +27,36 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.penpenic.babyphone.core.crypto.Secrets
 import fr.penpenic.babyphone.core.crypto.SignatureVerifier
 import fr.penpenic.babyphone.core.data.AlertFilter
+import fr.penpenic.babyphone.core.data.AppInfo
 import fr.penpenic.babyphone.core.data.BabyphoneStore
 import fr.penpenic.babyphone.core.data.ListenMode
 import fr.penpenic.babyphone.core.data.LocalConfig
 import fr.penpenic.babyphone.core.data.PairedDevice
+import fr.penpenic.babyphone.core.ui.Aide
+import fr.penpenic.babyphone.core.ui.BabyphoneIcons
+import fr.penpenic.babyphone.core.ui.BabyphoneMark
+import fr.penpenic.babyphone.core.ui.Bandeau
+import fr.penpenic.babyphone.core.ui.BoutonDiscret
+import fr.penpenic.babyphone.core.ui.BoutonIcone
+import fr.penpenic.babyphone.core.ui.BoutonPrincipal
+import fr.penpenic.babyphone.core.ui.BoutonTonal
+import fr.penpenic.babyphone.core.ui.Carte
+import fr.penpenic.babyphone.core.ui.Empreinte
+import fr.penpenic.babyphone.core.ui.EnTete
+import fr.penpenic.babyphone.core.ui.Puces
+import fr.penpenic.babyphone.core.ui.Sceau
+import fr.penpenic.babyphone.core.ui.Separateur
+import fr.penpenic.babyphone.core.ui.theme.Babyphone
 import fr.penpenic.babyphone.feature.pairing.PairingPayload
 import fr.penpenic.babyphone.feature.pairing.QrScanner
 import kotlinx.coroutines.launch
@@ -50,29 +64,37 @@ import java.util.Locale
 
 /** Écran du téléphone parent : téléphones bébé appairés, appairage, puis suivi de l'écoute. */
 @Composable
-fun ParentScreen(modifier: Modifier = Modifier) {
+fun ParentScreen(onChangeRole: () -> Unit, modifier: Modifier = Modifier) {
     val snapshot by ParentListenState.snapshot.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val store = remember { BabyphoneStore.get(context) }
     val config by store.config.collectAsStateWithLifecycle(initialValue = null)
     var pairing by rememberSaveable { mutableStateOf(false) }
 
-    Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Text(stringResource(R.string.parent_title), style = MaterialTheme.typography.headlineMedium)
+    Column(modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         val cfg = config ?: return@Column
         when {
-            snapshot.status != ListenStatus.IDLE -> ListeningDashboard(snapshot)
-            pairing || cfg.babies.isEmpty() -> PairingFlow(onDone = { pairing = false }, canCancel = cfg.babies.isNotEmpty())
-            else -> Home(cfg, onPair = { pairing = true })
+            snapshot.status != ListenStatus.IDLE -> ListeningDashboard(snapshot, onChangeRole)
+            pairing || cfg.babies.isEmpty() -> PairingFlow(onDone = { pairing = false }, canCancel = cfg.babies.isNotEmpty(), onChangeRole = onChangeRole)
+            else -> Home(cfg, onPair = { pairing = true }, onChangeRole = onChangeRole)
         }
     }
 }
 
+/** En-tête de l'accueil : le signe et le logotype. */
 @Composable
-private fun Home(cfg: LocalConfig, onPair: () -> Unit) {
+private fun Logotype(onChangeRole: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            BabyphoneMark(size = 30.dp)
+            Text(stringResource(R.string.parent_wordmark), style = MaterialTheme.typography.headlineSmall)
+        }
+        BoutonIcone(BabyphoneIcons.Echanger, stringResource(R.string.parent_change_role), onChangeRole)
+    }
+}
+
+@Composable
+private fun Home(cfg: LocalConfig, onPair: () -> Unit, onChangeRole: () -> Unit) {
     val context = LocalContext.current
     val store = remember { BabyphoneStore.get(context) }
     val scope = rememberCoroutineScope()
@@ -87,123 +109,128 @@ private fun Home(cfg: LocalConfig, onPair: () -> Unit) {
         else ParentListenService.start(context, baby.id, mode)
     }
 
-    cfg.babies.forEach { baby ->
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Logotype(onChangeRole)
+    Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        cfg.babies.forEach { baby ->
+            Carte {
                 Text(baby.name, style = MaterialTheme.typography.titleLarge)
-                Text(
-                    if (baby.serverUrl != null) stringResource(R.string.parent_baby_remote) else stringResource(R.string.parent_baby_local),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = { listen(baby, ListenMode.CONTINUOUS) }) { Text(stringResource(R.string.parent_listen)) }
-                    OutlinedButton(onClick = { listen(baby, ListenMode.ALERTS_ONLY) }) { Text(stringResource(R.string.parent_watch)) }
+                if (baby.serverUrl != null) {
+                    Sceau(stringResource(R.string.parent_baby_remote), icone = BabyphoneIcons.Nas)
+                } else {
+                    Sceau(stringResource(R.string.parent_baby_local))
                 }
-                Text(stringResource(R.string.parent_watch_help), style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    BoutonPrincipal(stringResource(R.string.parent_listen), { listen(baby, ListenMode.CONTINUOUS) }, Modifier.weight(1f), icone = BabyphoneIcons.Ecoute)
+                    BoutonTonal(stringResource(R.string.parent_watch), { listen(baby, ListenMode.ALERTS_ONLY) }, Modifier.weight(1f), icone = BabyphoneIcons.Cloche)
+                }
+                Aide(stringResource(R.string.parent_watch_help))
             }
         }
-    }
-    OutlinedButton(onClick = onPair, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.parent_pair_another)) }
+        BoutonDiscret(stringResource(R.string.parent_pair_another), onClick = onPair, icone = BabyphoneIcons.Plus)
 
-    // Le matin, après avoir arrêté la surveillance : le résumé de la nuit.
-    JournalCard(babyId = cfg.babies.singleOrNull()?.id, now = System.currentTimeMillis())
+        // Le matin, après avoir arrêté la surveillance : le résumé de la nuit.
+        JournalCard(babyId = cfg.babies.singleOrNull()?.id, now = System.currentTimeMillis())
 
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.parent_settings), style = MaterialTheme.typography.titleMedium)
-            Text(stringResource(R.string.parent_alerts_for), style = MaterialTheme.typography.bodyMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AlertFilter.entries.forEach { filter ->
-                    FilterChip(
-                        selected = cfg.alertFilter == filter,
-                        onClick = { scope.launch { store.update { it.copy(alertFilter = filter) } } },
-                        label = {
-                            Text(
-                                stringResource(
-                                    when (filter) {
-                                        AlertFilter.CRY_ONLY -> R.string.parent_filter_cry
-                                        AlertFilter.ANY_NOISE -> R.string.parent_filter_noise
-                                        AlertFilter.NONE -> R.string.parent_filter_none
-                                    },
-                                ),
-                            )
+        Carte(titre = stringResource(R.string.parent_settings), icone = BabyphoneIcons.Reglages) {
+            Text(stringResource(R.string.parent_alerts_for), style = MaterialTheme.typography.titleSmall)
+            Puces(
+                AlertFilter.entries.map { filter ->
+                    filter to stringResource(
+                        when (filter) {
+                            AlertFilter.CRY_ONLY -> R.string.parent_filter_cry
+                            AlertFilter.ANY_NOISE -> R.string.parent_filter_noise
+                            AlertFilter.NONE -> R.string.parent_filter_none
                         },
                     )
-                }
-            }
-            Text(stringResource(R.string.parent_gain), style = MaterialTheme.typography.bodyMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(1.0 to R.string.parent_gain_normal, 2.0 to R.string.parent_gain_x2, 4.0 to R.string.parent_gain_x4).forEach { (gain, label) ->
-                    FilterChip(
-                        selected = cfg.listenGain == gain,
-                        onClick = { scope.launch { store.update { it.copy(listenGain = gain) } } },
-                        label = { Text(stringResource(label)) },
-                    )
-                }
-            }
-            Text(stringResource(R.string.parent_gain_hint), style = MaterialTheme.typography.bodySmall)
+                },
+                cfg.alertFilter,
+                { filter -> scope.launch { store.update { it.copy(alertFilter = filter) } } },
+            )
+            Separateur()
+            Text(stringResource(R.string.parent_gain), style = MaterialTheme.typography.titleSmall)
+            Puces(
+                listOf(1.0 to stringResource(R.string.parent_gain_normal), 2.0 to stringResource(R.string.parent_gain_x2), 4.0 to stringResource(R.string.parent_gain_x4)),
+                cfg.listenGain,
+                { gain -> scope.launch { store.update { it.copy(listenGain = gain) } } },
+            )
+            Aide(stringResource(R.string.parent_gain_hint))
+            Separateur()
             var name by remember(cfg.deviceName) { mutableStateOf(cfg.deviceName) }
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it.take(40) },
                 label = { Text(stringResource(R.string.parent_my_name)) },
                 singleLine = true,
+                shape = MaterialTheme.shapes.small,
                 modifier = Modifier.fillMaxWidth(),
             )
             if (name.isNotBlank() && name != cfg.deviceName) {
-                TextButton(onClick = { scope.launch { store.update { it.copy(deviceName = name.trim()) } } }) { Text(stringResource(R.string.parent_save)) }
+                BoutonDiscret(stringResource(R.string.parent_save), onClick = { scope.launch { store.update { it.copy(deviceName = name.trim()) } } })
             }
-            HorizontalDivider()
-            Text(stringResource(R.string.parent_paired_babies), style = MaterialTheme.typography.bodyMedium)
-            cfg.babies.forEach { baby ->
+        }
+
+        Carte(titre = stringResource(R.string.parent_paired_babies), icone = BabyphoneIcons.Telephone) {
+            cfg.babies.forEachIndexed { i, baby ->
+                if (i > 0) Separateur()
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.weight(1f)) {
-                        Text(baby.name)
-                        Text(Secrets.unb64(baby.publicKey)?.let(SignatureVerifier::fingerprint).orEmpty(), style = MaterialTheme.typography.bodySmall)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(baby.name, style = MaterialTheme.typography.titleSmall)
+                        Secrets.unb64(baby.publicKey)?.let(SignatureVerifier::fingerprint)?.let { Empreinte(it) }
                     }
-                    TextButton(onClick = { scope.launch { store.forget(baby.id) } }) { Text(stringResource(R.string.parent_forget)) }
+                    BoutonDiscret(stringResource(R.string.parent_forget), onClick = { scope.launch { store.forget(baby.id) } }, couleur = Babyphone.colors.corail)
                 }
             }
         }
+        AppInfo.version(context)?.let { Aide(stringResource(R.string.parent_version, it), Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
     }
 }
 
 @Composable
-private fun PairingFlow(onDone: () -> Unit, canCancel: Boolean) {
+private fun PairingFlow(onDone: () -> Unit, canCancel: Boolean, onChangeRole: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var step by remember { mutableStateOf<PairingStep>(PairingStep.Scanning) }
 
-    Text(stringResource(R.string.parent_pair_title), style = MaterialTheme.typography.titleLarge)
-    when (val current = step) {
-        PairingStep.Scanning -> {
-            Text(stringResource(R.string.parent_pair_help), style = MaterialTheme.typography.bodyMedium)
-            QrScanner(onResult = { text ->
-                when (val parsed = PairingPayload.parse(text, System.currentTimeMillis() / 1000)) {
-                    is PairingPayload.ParseResult.Invalid -> step = PairingStep.Failed(parsed.reason)
-                    is PairingPayload.ParseResult.Valid -> {
-                        step = PairingStep.Working
-                        scope.launch {
-                            step = when (val outcome = ParentPairing.pair(context, parsed.payload)) {
-                                is ParentPairing.Outcome.Paired -> PairingStep.Done(outcome.baby.name)
-                                is ParentPairing.Outcome.Failed -> PairingStep.Failed(outcome.reason)
+    EnTete(
+        titre = stringResource(R.string.parent_pair_title),
+        surtitre = stringResource(R.string.parent_title),
+        actions = { BoutonIcone(BabyphoneIcons.Echanger, stringResource(R.string.parent_change_role), onChangeRole) },
+    )
+    Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        when (val current = step) {
+            PairingStep.Scanning -> {
+                Text(stringResource(R.string.parent_pair_help), style = MaterialTheme.typography.bodyMedium, color = Babyphone.colors.encreDouce)
+                Box(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)) {
+                    QrScanner(onResult = { text ->
+                        when (val parsed = PairingPayload.parse(text, System.currentTimeMillis() / 1000)) {
+                            is PairingPayload.ParseResult.Invalid -> step = PairingStep.Failed(parsed.reason)
+                            is PairingPayload.ParseResult.Valid -> {
+                                step = PairingStep.Working
+                                scope.launch {
+                                    step = when (val outcome = ParentPairing.pair(context, parsed.payload)) {
+                                        is ParentPairing.Outcome.Paired -> PairingStep.Done(outcome.baby.name)
+                                        is ParentPairing.Outcome.Failed -> PairingStep.Failed(outcome.reason)
+                                    }
+                                }
                             }
                         }
-                    }
+                    })
                 }
-            })
+                Sceau(stringResource(R.string.parent_pair_keys))
+            }
+            PairingStep.Working -> Text(stringResource(R.string.parent_pair_working), style = MaterialTheme.typography.bodyLarge)
+            is PairingStep.Done -> {
+                Sceau(stringResource(R.string.parent_pair_keys))
+                Text(stringResource(R.string.parent_pair_done, current.name), style = MaterialTheme.typography.bodyLarge)
+                BoutonPrincipal(stringResource(R.string.parent_continue), onDone, Modifier.fillMaxWidth())
+            }
+            is PairingStep.Failed -> {
+                Bandeau(titre = current.reason)
+                BoutonPrincipal(stringResource(R.string.parent_retry), { step = PairingStep.Scanning }, Modifier.fillMaxWidth())
+            }
         }
-        PairingStep.Working -> Text(stringResource(R.string.parent_pair_working))
-        is PairingStep.Done -> {
-            Text(stringResource(R.string.parent_pair_done, current.name), style = MaterialTheme.typography.bodyLarge)
-            Button(onClick = onDone) { Text(stringResource(R.string.parent_continue)) }
-        }
-        is PairingStep.Failed -> {
-            Text(current.reason, color = MaterialTheme.colorScheme.error)
-            Button(onClick = { step = PairingStep.Scanning }) { Text(stringResource(R.string.parent_retry)) }
-        }
+        if (canCancel && step !is PairingStep.Done) BoutonDiscret(stringResource(R.string.parent_cancel), onClick = onDone)
     }
-    if (canCancel && step !is PairingStep.Done) TextButton(onClick = onDone) { Text(stringResource(R.string.parent_cancel)) }
 }
 
 private sealed interface PairingStep {

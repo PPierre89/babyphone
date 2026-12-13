@@ -49,6 +49,7 @@
     <string name="baby_lullaby">Berceuses et bruits apaisants</string>
     <string name="baby_lullaby_playing">En cours : %1$s, jusqu\'à %2$s</string>
     <string name="baby_minutes">%1$d min</string>
+    <string name="baby_hours">%1$d h</string>
     <string name="baby_volume">Volume</string>
     <string name="baby_play">Lancer</string>
 
@@ -80,4 +81,12 @@
     <string name="baby_motion_hint">La caméra reste allumée et l\'image est analysée sur ce téléphone, sans rien enregistrer. Plus fiable avec la veilleuse ou une lumière tamisée.</string>
     <string name="baby_motion_on">Détection de mouvement active</string>
     <string name="baby_last_motion">Dernier mouvement à %1$s</string>
+    <string name="baby_change_role">Changer de rôle</string>
+    <string name="baby_ready">Prêt à veiller</string>
+    <string name="baby_pair_keys">Clés échangées de téléphone à téléphone</string>
+    <string name="baby_version">Babyphone %1$s</string>
+    <string name="baby_light_warm">Ambre</string>
+    <string name="baby_light_red">Rouge</string>
+    <string name="baby_light_blue">Bleu</string>
+    <string name="baby_light_green">Vert</string>
 </resources>

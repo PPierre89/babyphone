@@ -80,6 +80,7 @@ dependencies {
     implementation(project(":core:detection"))
     implementation(project(":core:media"))
     implementation(project(":core:network"))
+    implementation(project(":core:ui"))
     implementation(project(":feature:pairing"))
     implementation(project(":feature:baby"))
     implementation(project(":feature:parent"))

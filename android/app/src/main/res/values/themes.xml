@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Fenêtre au démarrage, avant Compose : le fond « Nuit » de la charte, pour ne pas éblouir la chambre. -->
+    <style name="Theme.Babyphone" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/fond_nuit</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

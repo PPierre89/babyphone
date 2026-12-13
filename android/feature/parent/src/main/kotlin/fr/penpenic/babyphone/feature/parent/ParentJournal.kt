@@ -1,5 +1,23 @@
 package fr.penpenic.babyphone.feature.parent
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import fr.penpenic.babyphone.core.ui.Aide
+import fr.penpenic.babyphone.core.ui.BabyphoneIcons
+import fr.penpenic.babyphone.core.ui.BoutonDiscret
+import fr.penpenic.babyphone.core.ui.BoutonTonal
+import fr.penpenic.babyphone.core.ui.Carte
+import fr.penpenic.babyphone.core.ui.LigneInfo
+import fr.penpenic.babyphone.core.ui.Puce
+import fr.penpenic.babyphone.core.ui.Separateur
+import fr.penpenic.babyphone.core.ui.theme.Babyphone
+import fr.penpenic.babyphone.core.ui.theme.BabyphoneTextStyles
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.horizontalScroll
@@ -55,41 +73,41 @@ internal fun JournalCard(babyId: String?, now: Long, modifier: Modifier = Modifi
     var showAll by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
 
-    Card(modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.journal_title), style = MaterialTheme.typography.titleMedium)
-            if (nights.isEmpty()) {
-                Text(stringResource(R.string.journal_empty), style = MaterialTheme.typography.bodySmall)
-                return@Column
-            }
-            val index = selected.coerceIn(0, nights.lastIndex)
+    Carte(modifier, titre = stringResource(R.string.journal_title), icone = BabyphoneIcons.Journal) {
+        if (nights.isEmpty()) {
+            Aide(stringResource(R.string.journal_empty))
+            return@Carte
+        }
+        val index = selected.coerceIn(0, nights.lastIndex)
+        if (nights.size > 1) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 nights.take(7).forEachIndexed { i, n ->
-                    FilterChip(selected = i == index, onClick = { selected = i; showAll = false }, label = { Text(nightLabel(n)) })
+                    Puce(nightLabel(n), i == index, onClick = { selected = i; showAll = false })
                 }
             }
-            val night = nights[index]
-            SummaryRow(stringResource(R.string.journal_wakeups), night.wakeUps.toString())
-            SummaryRow(stringResource(R.string.journal_episodes), stringResource(R.string.journal_episodes_value, night.episodes.size, formatMinutes(night.activeMinutes)))
-            SummaryRow(stringResource(R.string.journal_longest_calm), formatMinutes(night.longestCalmMinutes))
-            SummaryRow(stringResource(R.string.journal_monitored), formatMinutes(night.monitoredMinutes))
-            if (night.interruptions > 0) SummaryRow(stringResource(R.string.journal_interruptions), night.interruptions.toString())
-
-            HorizontalDivider()
-            val timeline = night.events.reversed()
-            (if (showAll) timeline else timeline.take(8)).forEach { e ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(time(e.at), style = MaterialTheme.typography.bodyMedium)
-                    Text(eventLabel(context, e), style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-            if (!showAll && timeline.size > 8) TextButton(onClick = { showAll = true }) { Text(stringResource(R.string.journal_show_all, timeline.size)) }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(onClick = { share(context, night) }) { Text(stringResource(R.string.journal_share)) }
-                TextButton(onClick = { confirmClear = true }) { Text(stringResource(R.string.journal_clear)) }
-            }
-            Text(stringResource(R.string.journal_privacy), style = MaterialTheme.typography.bodySmall)
+        } else {
+            Aide(nightLabel(nights[index]))
         }
+        val night = nights[index]
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            BigFigure(night.wakeUps.toString(), stringResource(R.string.journal_wakeups), Modifier.weight(1f))
+            BigFigure(formatMinutes(night.longestCalmMinutes), stringResource(R.string.journal_longest_calm), Modifier.weight(1.2f))
+            BigFigure(night.interruptions.toString(), stringResource(R.string.journal_interruptions), Modifier.weight(1f))
+        }
+        LigneInfo(stringResource(R.string.journal_episodes), stringResource(R.string.journal_episodes_value, night.episodes.size, formatMinutes(night.activeMinutes)))
+        LigneInfo(stringResource(R.string.journal_monitored), formatMinutes(night.monitoredMinutes))
+
+        Separateur()
+        val timeline = night.events.reversed()
+        Column {
+            (if (showAll) timeline else timeline.take(8)).forEach { e -> TimelineRow(time(e.at), eventLabel(context, e), e.kind) }
+        }
+        if (!showAll && timeline.size > 8) BoutonDiscret(stringResource(R.string.journal_show_all, timeline.size), onClick = { showAll = true })
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            BoutonTonal(stringResource(R.string.journal_share), { share(context, night) })
+            BoutonDiscret(stringResource(R.string.journal_clear), onClick = { confirmClear = true }, couleur = Babyphone.colors.corail)
+        }
+        Aide(stringResource(R.string.journal_privacy))
     }
     if (confirmClear) {
         AlertDialog(
@@ -102,11 +120,29 @@ internal fun JournalCard(babyId: String?, now: Long, modifier: Modifier = Modifi
     }
 }
 
+/** Un grand chiffre du résumé, en Fraunces, et sa légende. */
 @Composable
-private fun SummaryRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, style = MaterialTheme.typography.bodyMedium)
-        Text(value, style = MaterialTheme.typography.bodyMedium)
+private fun BigFigure(value: String, label: String, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(value, style = BabyphoneTextStyles.grandChiffre, maxLines = 1)
+        Aide(label)
+    }
+}
+
+/** Une ligne de la chronologie : heure, point d'état, libellé. */
+@Composable
+private fun TimelineRow(time: String, label: String, kind: JournalKind) {
+    val colors = Babyphone.colors
+    val dot = when (kind) {
+        JournalKind.CRY, JournalKind.LOST -> colors.corail
+        JournalKind.NOISE, JournalKind.MOTION, JournalKind.BATTERY -> colors.ambre
+        JournalKind.START, JournalKind.BACK -> colors.sauge
+        JournalKind.STOP -> colors.encreDouce
+    }
+    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(time, style = BabyphoneTextStyles.chiffres.copy(fontSize = MaterialTheme.typography.labelLarge.fontSize), color = colors.encreDouce, maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 52.dp))
+        Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
     }
 }
 
