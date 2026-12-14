@@ -97,6 +97,8 @@ Un parent retiré sur le téléphone bébé perd aussitôt l'accès au NAS.
 
 L'image `:0` suit la dernière version publiée de la série 0 : chaque version est signée et attestée par la CI du dépôt, jamais du code en cours de développement. Pour figer une version, indiquer son numéro complet (`:0.4.0`) ; après la version 1.0, passer à `:1`. L'image `edge` (chaque fusion, non publiée en version) ne sert qu'aux essais.
 
+Avant une mise à jour, vous pouvez vérifier que l'image vient bien de la CI du dépôt. Sur le site GitHub, l'onglet **Actions → Attestations** du dépôt liste les attestations de chaque version, avec l'empreinte `sha256` de l'image : elle doit correspondre à celle affichée par UGOS dans **Docker → Image**. Depuis un ordinateur équipé de l'outil `gh`, la même vérification tient en une commande : `gh attestation verify oci://ghcr.io/ppierre89/babyphone-signaling:0.4.0 --owner PPierre89`.
+
 Pour appliquer une nouvelle version : dans **Docker → Projet → babyphone**, arrêter le projet, supprimer l'image `ghcr.io/ppierre89/babyphone-signaling` dans **Image**, puis redémarrer le projet (l'image la plus récente est retéléchargée). Les familles, le code et le certificat sont dans le volume `babyphone_data` : ils sont conservés.
 
 ## Derrière Nginx Proxy Manager (ou un autre proxy inverse)
