@@ -17,7 +17,7 @@ Le protocole du jalon G1 (8 h d'écoute, latence au clap) reste valable : [phase
 
 - [ ] « Écouter » : le son arrive en moins de 3 s, chemin « Wi-Fi de la maison ».
 - [ ] Redémarrer la box : l'écoute reprend seule (nouvelle adresse retrouvée par mDNS).
-- [ ] « Veille » : pas de son, statut « En veille, prêt à alerter ». « Écouter maintenant » : le son arrive.
+- [ ] « Alertes seules » : pas de son, statut « Alertes seules, prêt à alerter ». « Écouter maintenant » : le son arrive.
 - [ ] Éteindre le Wi-Fi du téléphone bébé : alerte « injoignable » après 30 s environ.
 
 ## 3. Détection et alertes

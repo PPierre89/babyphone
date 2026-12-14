@@ -28,6 +28,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -90,15 +92,9 @@ fun Halo(
     val fond = if (attenue) Color.Black else colors.fond
     val lueur = 28.dp
 
-    Box(
-        modifier
-            .size(diametre + lueur * 2)
-            .clearAndSetSemantics {
-                contentDescription = listOfNotNull(dessus, mot, dessous).joinToString(", ")
-                liveRegion = LiveRegionMode.Polite
-            },
-        contentAlignment = Alignment.Center,
-    ) {
+    // Grandes polices : le texte rétrécit au-delà de 130 % pour rester dans le disque, de taille fixe.
+    val reduction = LocalDensity.current.fontScale.let { if (it > 1.3f) 1.3f / it else 1f }
+    Box(modifier.size(diametre + lueur * 2), contentAlignment = Alignment.Center) {
         Canvas(Modifier.matchParentSize()) {
             val c = Offset(size.width / 2, size.height / 2)
             val disque = diametre.toPx() / 2 - 18.dp.toPx()
@@ -138,21 +134,32 @@ fun Halo(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             val douce = colors.encreDouce.copy(alpha = intensite)
-            dessus?.let { Text(it, style = MaterialTheme.typography.titleSmall, color = douce, textAlign = TextAlign.Center) }
-            val grand = BabyphoneTextStyles.halo.let { s ->
-                val echelle = diametre.value / 248f
-                when {
-                    mot.length > 9 -> s.copy(fontSize = 34.sp * echelle, lineHeight = 38.sp * echelle)
-                    else -> s.copy(fontSize = s.fontSize * echelle, lineHeight = s.lineHeight * echelle)
+            // Seul l'état est annoncé par TalkBack quand il change ; la durée se lit sans être annoncée chaque seconde.
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.clearAndSetSemantics {
+                    contentDescription = listOfNotNull(dessus, mot).joinToString(", ")
+                    liveRegion = LiveRegionMode.Polite
+                },
+            ) {
+                dessus?.let { Text(it, style = MaterialTheme.typography.titleSmall.reduite(reduction), color = douce, textAlign = TextAlign.Center) }
+                val grand = BabyphoneTextStyles.halo.let { s ->
+                    val echelle = diametre.value / 248f * reduction
+                    when {
+                        mot.length > 9 -> s.copy(fontSize = 34.sp * echelle, lineHeight = 38.sp * echelle)
+                        else -> s.copy(fontSize = s.fontSize * echelle, lineHeight = s.lineHeight * echelle)
+                    }
                 }
+                Text(mot, style = grand, color = couleur.copy(alpha = intensite), textAlign = TextAlign.Center, maxLines = 2)
             }
-            Text(mot, style = grand, color = couleur.copy(alpha = intensite), textAlign = TextAlign.Center, maxLines = 2)
             dessous?.let {
-                Text(it, style = BabyphoneTextStyles.chiffres.copy(fontSize = 15.sp, lineHeight = 20.sp), color = colors.encre.copy(alpha = intensite), textAlign = TextAlign.Center)
+                Text(it, style = BabyphoneTextStyles.chiffres.copy(fontSize = 15.sp * reduction, lineHeight = 20.sp * reduction), color = colors.encre.copy(alpha = intensite), textAlign = TextAlign.Center)
             }
         }
     }
 }
+
+private fun TextStyle.reduite(facteur: Float): TextStyle = if (facteur >= 1f) this else copy(fontSize = fontSize * facteur, lineHeight = lineHeight * facteur)
 
 /** Faux si l'utilisateur a coupé les animations du système (Accessibilité › Supprimer les animations). */
 @Composable

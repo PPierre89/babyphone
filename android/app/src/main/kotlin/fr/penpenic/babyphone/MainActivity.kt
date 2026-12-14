@@ -26,13 +26,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import fr.penpenic.babyphone.core.data.BabyphoneStore
+import fr.penpenic.babyphone.core.data.ThemeMode
 import fr.penpenic.babyphone.core.ui.theme.BabyphoneTheme
+import kotlinx.coroutines.delay
+import java.time.LocalTime
 import fr.penpenic.babyphone.feature.baby.BabyMonitorService
 import fr.penpenic.babyphone.feature.baby.BabyScreen
 import fr.penpenic.babyphone.feature.parent.ParentListenService
@@ -65,8 +70,21 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val state by roleViewModel.state.collectAsStateWithLifecycle()
-            // Le téléphone bébé vit dans la chambre : toujours en thème Nuit, quel que soit le réglage du système.
-            val night = (state as? RoleUiState.Ready)?.role == Role.BABY || isSystemInDarkTheme()
+            val config by remember { BabyphoneStore.get(applicationContext).config }.collectAsStateWithLifecycle(initialValue = null)
+            val systemDark = isSystemInDarkTheme()
+            // Réévalué chaque minute : le thème automatique passe en Nuit à 20 h et en sort à 7 h.
+            val hour by produceState(LocalTime.now().hour) {
+                while (true) {
+                    delay(60_000)
+                    value = LocalTime.now().hour
+                }
+            }
+            // Le téléphone bébé vit dans la chambre : toujours en thème Nuit, quel que soit le réglage.
+            val night = (state as? RoleUiState.Ready)?.role == Role.BABY || when (config?.themeMode ?: ThemeMode.AUTO) {
+                ThemeMode.NIGHT -> true
+                ThemeMode.SYSTEM -> systemDark
+                ThemeMode.AUTO -> systemDark || hour >= NIGHT_FROM || hour < NIGHT_UNTIL
+            }
             LaunchedEffect(night) { applySystemBars(night) }
             BabyphoneTheme(night = night) {
                 if (inPictureInPicture) {
@@ -142,3 +160,7 @@ private fun BabyphoneRoot(state: RoleUiState, onRoleChosen: (Role?) -> Unit) {
         )
     }
 }
+
+/** Thème automatique : Nuit de 20 h à 7 h. */
+private const val NIGHT_FROM = 20
+private const val NIGHT_UNTIL = 7

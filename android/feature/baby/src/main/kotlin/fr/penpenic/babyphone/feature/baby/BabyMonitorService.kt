@@ -60,6 +60,7 @@ import fr.penpenic.babyphone.core.network.lan.LanConnection
 import fr.penpenic.babyphone.core.network.lan.LanDiscovery
 import fr.penpenic.babyphone.core.network.lan.LanSignalingServer
 import fr.penpenic.babyphone.core.network.remote.IceServerConfig
+import fr.penpenic.babyphone.core.network.remote.PrefsReplayFloor
 import fr.penpenic.babyphone.core.network.remote.RemoteLinkHub
 import fr.penpenic.babyphone.core.network.remote.RemoteSignaling
 import fr.penpenic.babyphone.core.network.remote.RemoteState
@@ -129,7 +130,6 @@ class BabyMonitorService : LifecycleService() {
     private var lan: LanSignalingServer? = null
     private var lanPort = 0
     private var announcement: LanDiscovery.Registration? = null
-    private var announcedName: String? = null
     private var remote: RemoteSignaling? = null
     private var remoteHub: RemoteLinkHub? = null
     private var remoteKey: Pair<String, String>? = null
@@ -162,7 +162,10 @@ class BabyMonitorService : LifecycleService() {
 
     private class Session(val link: PeerLink, val media: MediaPeerSession, val video: Boolean)
 
-    private class PairingWindow(val secret: ByteArray, val expiresAtMillis: Long)
+    private class PairingWindow(val secret: ByteArray, val expiresAtMillis: Long) {
+        /** Preuves fausses reçues : au-delà de [MAX_PAIRING_FAILURES], la fenêtre se ferme. */
+        var failures = 0
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
@@ -261,7 +264,7 @@ class BabyMonitorService : LifecycleService() {
         config = cfg
         detector.marginDb = cfg.sensitivity.marginDb
         updateMotion(cfg)
-        if (cfg.deviceName != announcedName) announce(cfg)
+        if (announcement == null) announce(cfg)
         // Un parent retiré perd immédiatement l'accès.
         val parents = cfg.parents.map { it.id }.toSet()
         links.entries.filter { it.value.peerId !in parents && !it.value.peerId.startsWith(PAIRING_PREFIX) }.forEach { it.value.close() }
@@ -273,8 +276,9 @@ class BabyMonitorService : LifecycleService() {
     private fun announce(cfg: LocalConfig) {
         if (lanPort == 0) return
         announcement?.unregister()
-        announcement = LanDiscovery(this).announce(cfg.deviceName, lanPort, cfg.deviceId)
-        announcedName = cfg.deviceName
+        // Nom neutre : le prénom de l'enfant ne circule pas en clair sur le Wi-Fi. Le parent retrouve
+        // son téléphone bébé par l'identifiant, et la clé épinglée vérifie ensuite que c'est bien lui.
+        announcement = LanDiscovery(this).announce(MDNS_NAME, lanPort, cfg.deviceId)
     }
 
     private fun knownParent(publicKey: ByteArray): PairedDevice? {
@@ -475,7 +479,12 @@ class BabyMonitorService : LifecycleService() {
             !PairingProof.verify(window.secret, connection.peerPublicKey, request.deviceId, cfg.deviceId, request.proof)
         ) {
             connection.send(PairingMessages.reject(getString(R.string.baby_pairing_refused)))
-            BabyMonitorState.update { it.copy(pairingError = getString(R.string.baby_pairing_refused)) }
+            // Une preuve fausse ne s'affiche pas : un appareil du Wi-Fi ne peut pas perturber l'écran en boucle.
+            // Après plusieurs essais, la fenêtre se ferme et le téléphone bébé l'explique.
+            if (window != null && ++window.failures >= MAX_PAIRING_FAILURES && pairing === window) {
+                closePairing()
+                BabyMonitorState.update { it.copy(pairingError = getString(R.string.baby_pairing_closed)) }
+            }
             return
         }
         pairing = null
@@ -530,6 +539,7 @@ class BabyMonitorService : LifecycleService() {
             cipherFor = { id -> if (config?.device(id)?.role == DeviceRole.PARENT) AndroidLinkKeyStore.cipher(id) else null },
             scope = lifecycleScope,
             onLink = { link -> lifecycleScope.launch(serial) { handleLink(link) } },
+            floorFor = { id -> PrefsReplayFloor(this, id) },
         )
         remote = signaling
         remoteWatch = lifecycleScope.launch {
@@ -840,6 +850,8 @@ class BabyMonitorService : LifecycleService() {
         private const val TALK_MAX_MS = 5 * 60_000L
         private const val PAIRING_REQUEST_TIMEOUT_MS = 15_000L
         private const val PAIRING_PREFIX = "pairing:"
+        private const val MAX_PAIRING_FAILURES = 5
+        private const val MDNS_NAME = "Babyphone"
         private const val ACTION_STOP = "fr.penpenic.babyphone.action.STOP_MONITOR"
         private const val ACTION_PAIR = "fr.penpenic.babyphone.action.PAIR"
         private const val ACTION_CANCEL_PAIR = "fr.penpenic.babyphone.action.CANCEL_PAIR"

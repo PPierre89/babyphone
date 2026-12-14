@@ -33,6 +33,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.penpenic.babyphone.core.crypto.Secrets
 import fr.penpenic.babyphone.core.crypto.SignatureVerifier
@@ -42,6 +43,7 @@ import fr.penpenic.babyphone.core.data.BabyphoneStore
 import fr.penpenic.babyphone.core.data.ListenMode
 import fr.penpenic.babyphone.core.data.LocalConfig
 import fr.penpenic.babyphone.core.data.PairedDevice
+import fr.penpenic.babyphone.core.data.ThemeMode
 import fr.penpenic.babyphone.core.ui.Aide
 import fr.penpenic.babyphone.core.ui.BabyphoneIcons
 import fr.penpenic.babyphone.core.ui.BabyphoneMark
@@ -51,11 +53,13 @@ import fr.penpenic.babyphone.core.ui.BoutonIcone
 import fr.penpenic.babyphone.core.ui.BoutonPrincipal
 import fr.penpenic.babyphone.core.ui.BoutonTonal
 import fr.penpenic.babyphone.core.ui.Carte
+import fr.penpenic.babyphone.core.ui.Confirmation
 import fr.penpenic.babyphone.core.ui.Empreinte
 import fr.penpenic.babyphone.core.ui.EnTete
 import fr.penpenic.babyphone.core.ui.Puces
 import fr.penpenic.babyphone.core.ui.Sceau
 import fr.penpenic.babyphone.core.ui.Separateur
+import fr.penpenic.babyphone.core.ui.Ton
 import fr.penpenic.babyphone.core.ui.theme.Babyphone
 import fr.penpenic.babyphone.feature.pairing.PairingPayload
 import fr.penpenic.babyphone.feature.pairing.QrScanner
@@ -105,6 +109,7 @@ private fun Home(cfg: LocalConfig, onPair: () -> Unit, onChangeRole: () -> Unit)
     }
     fun listen(baby: PairedDevice, mode: ListenMode) {
         pending = baby to mode
+        if (mode != cfg.listenMode) scope.launch { store.update { it.copy(listenMode = mode) } }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
         else ParentListenService.start(context, baby.id, mode)
     }
@@ -119,17 +124,33 @@ private fun Home(cfg: LocalConfig, onPair: () -> Unit, onChangeRole: () -> Unit)
                 } else {
                     Sceau(stringResource(R.string.parent_baby_local))
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    BoutonPrincipal(stringResource(R.string.parent_listen), { listen(baby, ListenMode.CONTINUOUS) }, Modifier.weight(1f), icone = BabyphoneIcons.Ecoute)
-                    BoutonTonal(stringResource(R.string.parent_watch), { listen(baby, ListenMode.ALERTS_ONLY) }, Modifier.weight(1f), icone = BabyphoneIcons.Cloche)
+                // Le dernier mode choisi passe en premier, en bouton principal.
+                // Les deux boutons sont empilés : « Alertes seules » ne tient pas sur une demi-largeur.
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val listenLabel = stringResource(R.string.parent_listen)
+                    val watchLabel = stringResource(R.string.parent_watch)
+                    if (cfg.listenMode == ListenMode.ALERTS_ONLY) {
+                        BoutonPrincipal(watchLabel, { listen(baby, ListenMode.ALERTS_ONLY) }, Modifier.fillMaxWidth(), icone = BabyphoneIcons.Cloche)
+                        BoutonTonal(listenLabel, { listen(baby, ListenMode.CONTINUOUS) }, Modifier.fillMaxWidth(), icone = BabyphoneIcons.Ecoute)
+                    } else {
+                        BoutonPrincipal(listenLabel, { listen(baby, ListenMode.CONTINUOUS) }, Modifier.fillMaxWidth(), icone = BabyphoneIcons.Ecoute)
+                        BoutonTonal(watchLabel, { listen(baby, ListenMode.ALERTS_ONLY) }, Modifier.fillMaxWidth(), icone = BabyphoneIcons.Cloche)
+                    }
                 }
                 Aide(stringResource(R.string.parent_watch_help))
             }
         }
         BoutonDiscret(stringResource(R.string.parent_pair_another), onClick = onPair, icone = BabyphoneIcons.Plus)
 
-        // Le matin, après avoir arrêté la surveillance : le résumé de la nuit.
-        JournalCard(babyId = cfg.babies.singleOrNull()?.id, now = System.currentTimeMillis())
+        // Le matin, après avoir arrêté la surveillance : le résumé de la nuit, chambre par chambre.
+        var journalBaby by rememberSaveable { mutableStateOf(cfg.babies.firstOrNull()?.id) }
+        if (cfg.babies.none { it.id == journalBaby }) journalBaby = cfg.babies.firstOrNull()?.id
+        if (cfg.babies.size > 1) {
+            Puces(cfg.babies.map { it.id to it.name }, journalBaby, { journalBaby = it })
+        }
+        JournalCard(babyId = journalBaby, now = System.currentTimeMillis())
+
+        AlertSettings()
 
         Carte(titre = stringResource(R.string.parent_settings), icone = BabyphoneIcons.Reglages) {
             Text(stringResource(R.string.parent_alerts_for), style = MaterialTheme.typography.titleSmall)
@@ -155,6 +176,18 @@ private fun Home(cfg: LocalConfig, onPair: () -> Unit, onChangeRole: () -> Unit)
             )
             Aide(stringResource(R.string.parent_gain_hint))
             Separateur()
+            Text(stringResource(R.string.parent_theme), style = MaterialTheme.typography.titleSmall)
+            Puces(
+                listOf(
+                    ThemeMode.AUTO to stringResource(R.string.parent_theme_auto),
+                    ThemeMode.NIGHT to stringResource(R.string.parent_theme_night),
+                    ThemeMode.SYSTEM to stringResource(R.string.parent_theme_system),
+                ),
+                cfg.themeMode,
+                { mode -> scope.launch { store.update { it.copy(themeMode = mode) } } },
+            )
+            Aide(stringResource(R.string.parent_theme_hint))
+            Separateur()
             var name by remember(cfg.deviceName) { mutableStateOf(cfg.deviceName) }
             OutlinedTextField(
                 value = name,
@@ -169,6 +202,20 @@ private fun Home(cfg: LocalConfig, onPair: () -> Unit, onChangeRole: () -> Unit)
             }
         }
 
+        var forgetting by remember { mutableStateOf<PairedDevice?>(null) }
+        forgetting?.let { baby ->
+            Confirmation(
+                titre = stringResource(R.string.parent_forget_title, baby.name),
+                texte = stringResource(R.string.parent_forget_text),
+                action = stringResource(R.string.parent_forget),
+                annuler = stringResource(R.string.parent_cancel),
+                onConfirmer = {
+                    forgetting = null
+                    scope.launch { store.forget(baby.id) }
+                },
+                onAnnuler = { forgetting = null },
+            )
+        }
         Carte(titre = stringResource(R.string.parent_paired_babies), icone = BabyphoneIcons.Telephone) {
             cfg.babies.forEachIndexed { i, baby ->
                 if (i > 0) Separateur()
@@ -177,11 +224,48 @@ private fun Home(cfg: LocalConfig, onPair: () -> Unit, onChangeRole: () -> Unit)
                         Text(baby.name, style = MaterialTheme.typography.titleSmall)
                         Secrets.unb64(baby.publicKey)?.let(SignatureVerifier::fingerprint)?.let { Empreinte(it) }
                     }
-                    BoutonDiscret(stringResource(R.string.parent_forget), onClick = { scope.launch { store.forget(baby.id) } }, couleur = Babyphone.colors.corail)
+                    BoutonDiscret(stringResource(R.string.parent_forget), onClick = { forgetting = baby }, couleur = Babyphone.colors.corail)
                 }
             }
         }
         AppInfo.version(context)?.let { Aide(stringResource(R.string.parent_version, it), Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
+    }
+}
+
+/**
+ * Alertes : un essai pour régler le volume avant la nuit, et les deux autorisations qui leur permettent
+ * de réveiller (affichage plein écran, mode Ne pas déranger). Revérifiées à chaque retour sur l'écran.
+ */
+@Composable
+private fun AlertSettings() {
+    val context = LocalContext.current
+    var fullScreen by remember { mutableStateOf(true) }
+    var dnd by remember { mutableStateOf(true) }
+    LifecycleResumeEffect(Unit) {
+        fullScreen = ParentAlerts.fullScreenAllowed(context)
+        dnd = ParentAlerts.dndAccess(context)
+        onPauseOrDispose { }
+    }
+    Carte(titre = stringResource(R.string.parent_alerts_title), icone = BabyphoneIcons.Cloche) {
+        Aide(stringResource(R.string.parent_alerts_volume_hint))
+        BoutonTonal(stringResource(R.string.parent_alert_test), { ParentAlerts.test(context) }, Modifier.fillMaxWidth(), icone = BabyphoneIcons.Cloche)
+        if (!fullScreen) {
+            Bandeau(
+                titre = stringResource(R.string.parent_full_screen_title),
+                texte = stringResource(R.string.parent_full_screen_text),
+                action = stringResource(R.string.parent_allow),
+                onAction = { val _ = runCatching { context.startActivity(ParentAlerts.fullScreenSettings(context)) } },
+            )
+        }
+        if (!dnd) {
+            Bandeau(
+                titre = stringResource(R.string.parent_dnd_title),
+                texte = stringResource(R.string.parent_dnd_text),
+                icone = BabyphoneIcons.ModeNuit,
+                ton = Ton.INFO,
+            )
+            BoutonDiscret(stringResource(R.string.parent_dnd_allow), onClick = { val _ = runCatching { context.startActivity(ParentAlerts.dndSettings()) } })
+        }
     }
 }
 

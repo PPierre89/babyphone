@@ -1,7 +1,9 @@
 package fr.penpenic.babyphone.feature.parent
 
 import android.Manifest
+import android.view.WindowManager
 import android.widget.Toast
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -40,6 +42,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -50,6 +53,8 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import fr.penpenic.babyphone.core.data.AlertFilter
+import fr.penpenic.babyphone.core.data.BabyphoneStore
 import fr.penpenic.babyphone.core.data.BackgroundAccess
 import fr.penpenic.babyphone.core.data.ListenMode
 import fr.penpenic.babyphone.core.media.Soundscape
@@ -119,12 +124,13 @@ internal fun ListeningDashboard(snapshot: ListenSnapshot, onChangeRole: () -> Un
         titre = snapshot.babyName.orEmpty(),
         surtitre = stringResource(if (snapshot.mode == ListenMode.ALERTS_ONLY) R.string.parent_title_watch else R.string.parent_title),
         actions = {
-            if (connected) BoutonIcone(BabyphoneIcons.ModeNuit, stringResource(R.string.parent_night_mode), { nightMode = true })
             BoutonIcone(BabyphoneIcons.Echanger, stringResource(R.string.parent_change_role), onChangeRole)
         },
     )
     Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        StatusHalo(snapshot, now)
+        val store = remember { BabyphoneStore.get(context) }
+        val config by store.config.collectAsStateWithLifecycle(initialValue = null)
+        StatusHalo(snapshot, now, config?.alertFilter)
         if (connected) NoiseSection(now)
         if (!unrestricted) {
             Bandeau(
@@ -181,7 +187,7 @@ private fun haloContent(snapshot: ListenSnapshot, now: Long): HaloContent {
 }
 
 @Composable
-private fun StatusHalo(snapshot: ListenSnapshot, now: Long) {
+private fun StatusHalo(snapshot: ListenSnapshot, now: Long, filter: AlertFilter?) {
     val content = haloContent(snapshot, now)
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Halo(
@@ -201,6 +207,19 @@ private fun StatusHalo(snapshot: ListenSnapshot, now: Long) {
             )
         }
         snapshot.baby?.let { RoomLine(it) }
+        // Le filtre actif, pour qu'un parent réglé sur « pleurs » ne croie pas être prévenu de tout bruit.
+        filter?.let {
+            Aide(
+                stringResource(
+                    when (it) {
+                        AlertFilter.CRY_ONLY -> R.string.parent_alerts_line_cry
+                        AlertFilter.ANY_NOISE -> R.string.parent_alerts_line_noise
+                        AlertFilter.NONE -> R.string.parent_alerts_line_none
+                    },
+                ),
+                couleur = if (it == AlertFilter.NONE) Babyphone.colors.corail else Babyphone.colors.encreDouce,
+            )
+        }
     }
 }
 
@@ -319,6 +338,7 @@ private fun TalkButton(talking: Boolean) {
         onPauseOrDispose { ParentListenState.request(ParentRequest.Talk(false)) }
     }
     val label = stringResource(if (talking) R.string.parent_talking else R.string.parent_hold_to_talk)
+    val toggleLabel = stringResource(if (talking) R.string.parent_talk_stop else R.string.parent_talk_start)
     ParlerRond(
         parle = talking,
         label = label,
@@ -327,6 +347,12 @@ private fun TalkButton(talking: Boolean) {
             .semantics {
                 role = Role.Button
                 contentDescription = label
+                // TalkBack ne sait pas maintenir un appui : un double-tap ouvre le micro, un autre le referme
+                // (le téléphone bébé recoupe de lui-même au bout de 5 minutes).
+                onClick(label = toggleLabel) {
+                    if (!granted) launcher.launch(Manifest.permission.RECORD_AUDIO) else ParentListenState.request(ParentRequest.Talk(!talking))
+                    true
+                }
             }
             .pointerInput(granted) {
                 detectTapGestures(
@@ -467,6 +493,8 @@ internal fun BabyVideo(track: VideoTrack, eglBase: EglBase, modifier: Modifier =
         AndroidView(
             factory = { ctx ->
                 SurfaceViewRenderer(ctx).apply {
+                    // La chambre n'apparaît ni dans les captures d'écran, ni dans l'aperçu des applications récentes.
+                    setSecure(true)
                     init(eglBase.eglBaseContext, null)
                     setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
                     renderer = this
@@ -488,6 +516,11 @@ internal fun BabyVideo(track: VideoTrack, eglBase: EglBase, modifier: Modifier =
                 modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
             ) { Text(stringResource(R.string.parent_photo)) }
         }
+    }
+    val window = LocalActivity.current?.window
+    DisposableEffect(window) {
+        window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
     }
     DisposableEffect(track, renderer) {
         val sink = renderer

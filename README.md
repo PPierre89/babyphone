@@ -19,7 +19,7 @@ Application babyphone pour Android : un vieux téléphone posé dans la chambre 
 
 | | |
 | --- | --- |
-| Écoute en direct, écran éteint, reconnexion automatique | Veille économe : alertes seulement, son à la demande |
+| Écoute en direct, écran éteint, reconnexion automatique | Alertes seules, très économe : son à la demande |
 | Détection des pleurs (distinguée des autres bruits), sensibilité réglable | Alerte si le téléphone bébé est injoignable ou sa batterie faible |
 | Vidéo à la demande | Parler au bébé (appui maintenu) |
 | Veilleuse pilotable à distance | Berceuses et bruits blanc, rose, brun, vagues, cœur, avec minuterie |

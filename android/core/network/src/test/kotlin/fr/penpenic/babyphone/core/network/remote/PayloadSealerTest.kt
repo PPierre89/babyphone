@@ -9,6 +9,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -46,6 +47,25 @@ class PayloadSealerTest {
         assertNull(receiver.open(relay(sealed, from = "autre_appareil"), "parent_pierre_01"))
         assertNull(receiver.open(relay(sealed), "parent_autre_01"))
         assertNull(receiver.open(relay(sealed.copy(type = SignalingMessage.COMMAND)), "parent_pierre_01"))
+    }
+
+    @Test
+    fun `un message vu avant un redémarrage est refusé au lancement suivant`() {
+        val memory = object : ReplayFloor {
+            var value = 0L
+            override fun load() = value
+            override fun save(sentAt: Long) { value = sentAt }
+        }
+        val first = PayloadSealer(SecretKeyAeadCipher(key), clock = { now }, floor = memory)
+        val captured = relay(sender.seal(alert, "bebe_chambre_01", "parent_pierre_01"))
+        first.open(captured, "parent_pierre_01")!!
+        first.flush()
+        // Redémarrage : nouvelle mémoire des nonces, mais l'horodatage du dernier message accepté est conservé.
+        now += 30_000
+        val restarted = PayloadSealer(SecretKeyAeadCipher(key), clock = { now }, floor = memory)
+        assertNull(restarted.open(captured, "parent_pierre_01"))
+        val fresh = relay(sender.seal(alert, "bebe_chambre_01", "parent_pierre_01"))
+        assertNotNull(restarted.open(fresh, "parent_pierre_01"))
     }
 
     @Test

@@ -51,6 +51,12 @@ Hors périmètre : téléphone rooté ou compromis au niveau du système, attaqu
 | 22 | Téléphone bébé transformé en haut-parleur (bug ou parent compromis) | Haut-parleur coupé dans le module audio, ouvert seulement entre deux commandes `talk` d'un parent appairé, refermé à la fin de session, à la perte de liaison et au bout de 5 minutes ; micro du parent coupé hors appui (ADR 0014) | Revue de code, essai terrain |
 | 22 | Téléphone parent volé ou douteux | Bloqué depuis l'administration du NAS (le téléphone bébé ne peut pas le réautoriser) ou retiré depuis le téléphone bébé | `TestAdminBlocksAndDeletes` |
 | 23 | Chaîne d'approvisionnement | Actions épinglées par empreinte, `govulncheck`, Dependabot, APK signé, SBOM, attestations de provenance | CI |
+| 24 | Prénom de l'enfant diffusé sur le Wi-Fi | Annonce mDNS sous un nom neutre ; le nom de la chambre ne circule qu'après la poignée de main TLS | revue de `BabyMonitorService.announce` |
+| 25 | Rejeu d'un message après un redémarrage de l'application | Dernier horodatage accepté conservé par appareil ; tout message antérieur refusé | `PayloadSealerTest` |
+| 26 | Administration atteinte au travers d'un proxy ou du proxy de ports de Docker | En-têtes de proxy et passerelle Docker refusés, en plus du contrôle d'adresse | `TestAdminRefusesProxiedAndDockerRelayed` |
+| 27 | Mot de passe initial lu dans le journal du conteneur | Remplacement imposé avant toute autre page ; essais limités par adresse | `TestAdminRequiresInitialPasswordChange`, `TestAdminLoginLimitPerAddress` |
+| 28 | Image de la chambre dans les captures d'écran ou l'aperçu des applications | Fenêtre et vidéo protégées (`FLAG_SECURE`) pendant l'affichage | revue de `BabyVideo` |
+| 29 | Publication d'un APK signé sans validation | Jobs de signature et d'image dans l'environnement `release`, à approuver (réglage décrit dans `docs/RELEASING.md`) | revue de `release.yml` |
 
 Résultat des tests automatisés au moment de l'audit : tous les tests Android (JVM) et Go passent, `go vet` et Android Lint sans erreur. Couverture Go : environ 69 % (le relais TURN est testé avec une vraie allocation).
 

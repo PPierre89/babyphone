@@ -5,9 +5,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
+import fr.penpenic.babyphone.core.data.PairedDevice
 import fr.penpenic.babyphone.core.ui.Aide
 import fr.penpenic.babyphone.core.ui.BabyphoneIcons
 import fr.penpenic.babyphone.core.ui.Bandeau
+import fr.penpenic.babyphone.core.ui.Confirmation
 import fr.penpenic.babyphone.core.ui.BoutonDiscret
 import fr.penpenic.babyphone.core.ui.BoutonTonal
 import fr.penpenic.babyphone.core.ui.Empreinte
@@ -104,6 +106,20 @@ internal fun BabySettings(state: BabySnapshot) {
 
     RemoteSettings(cfg, state, ::edit)
 
+    var forgetting by remember { mutableStateOf<PairedDevice?>(null) }
+    forgetting?.let { parent ->
+        Confirmation(
+            titre = stringResource(R.string.baby_forget_title, parent.name),
+            texte = stringResource(R.string.baby_forget_text),
+            action = stringResource(R.string.baby_forget),
+            annuler = stringResource(R.string.baby_cancel),
+            onConfirmer = {
+                forgetting = null
+                scope.launch { store.forget(parent.id) }
+            },
+            onAnnuler = { forgetting = null },
+        )
+    }
     Section(stringResource(R.string.baby_parents), BabyphoneIcons.Telephone) {
         if (cfg.parents.isEmpty()) Aide(stringResource(R.string.baby_no_parent))
         cfg.parents.forEachIndexed { i, parent ->
@@ -113,7 +129,7 @@ internal fun BabySettings(state: BabySnapshot) {
                     Text(parent.name, style = MaterialTheme.typography.titleSmall)
                     Secrets.unb64(parent.publicKey)?.let(SignatureVerifier::fingerprint)?.let { Empreinte(it) }
                 }
-                BoutonDiscret(stringResource(R.string.baby_forget), onClick = { scope.launch { store.forget(parent.id) } }, couleur = Babyphone.colors.corail)
+                BoutonDiscret(stringResource(R.string.baby_forget), onClick = { forgetting = parent }, couleur = Babyphone.colors.corail)
             }
         }
     }

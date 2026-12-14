@@ -31,11 +31,13 @@ Seuls les téléphones appairés peuvent écouter. Pour retirer un téléphone (
 ## Écouter ou veiller
 
 - **Écouter** : vous entendez la chambre en permanence, même écran éteint.
-- **Veille** : le son n'arrive pas en continu ; vous êtes prévenu dès que bébé pleure, avec un bouton **Écouter** dans la notification. Beaucoup plus économe en batterie et en données mobiles.
+- **Alertes seules** : le son n'arrive pas en continu ; vous êtes prévenu dès que bébé pleure, avec un bouton **Écouter** dans la notification. Beaucoup plus économe en batterie et en données mobiles.
+
+Les alertes sonnent sur le **volume alarme** : elles réveillent même téléphone en silencieux ou en vibreur. Faites un essai avant la nuit avec **Tester l'alerte** (accueil → carte *Alertes*). Si Android le demande, autorisez l'**affichage plein écran** (un pleur allume l'écran, même verrouillé) et, si vous utilisez le mode **Ne pas déranger** sans autoriser les alarmes, donnez l'accès à Babyphone.
 - **Me prévenir pour** : *Bruit ou mouvement* (par défaut), *Pleurs* seulement, ou *Rien*.
 - **Calme depuis…** : le temps écoulé depuis la dernière alerte. En dessous : la luminosité de la chambre (et sa température si le téléphone bébé a ce capteur, ce qui est rare).
 - **Mode nuit** : écran noir à luminosité minimale, avec l'essentiel (calme ou alerte, niveau sonore). Touchez l'écran pour en sortir.
-- **Bruit dans la chambre** : une jauge en direct, avec un trait qui marque le seuil d'alerte, et l'historique de la dernière minute. Elle fonctionne aussi en veille, sans écouter le son.
+- **Bruit dans la chambre** : une jauge en direct, avec un trait qui marque le seuil d'alerte, et l'historique de la dernière minute. Elle fonctionne aussi en mode alertes seules, sans écouter le son.
 - Si le téléphone bébé ne répond plus pendant 30 secondes, une notification prioritaire vous prévient.
 
 Pendant l'écoute :
@@ -76,7 +78,7 @@ Il faut le NAS configuré ([deploy/README.md](../deploy/README.md)), puis :
 
 1. Téléphone bébé : *Réglages → Accès à distance* → **Scanner le QR code du NAS** (affiché dans l'administration du NAS), ou saisir l'adresse (par exemple `monbebe.duckdns.org`) et le code d'enrôlement, puis **Enregistrer**. Attendre « Connecté au NAS ».
 2. Ré-appairer votre téléphone (à la maison) pour qu'il apprenne l'adresse du NAS.
-3. Hors du Wi-Fi, **Écouter** ou **Veille** passent automatiquement par le NAS.
+3. Hors du Wi-Fi, **Écouter** ou **Alertes seules** passent automatiquement par le NAS.
 
 ## Vie privée
 

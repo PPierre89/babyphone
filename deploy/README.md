@@ -72,7 +72,7 @@ Le code est conservé d'un redémarrage à l'autre. Ne le communiquez à personn
 Depuis un ordinateur ou un téléphone **connecté au Wi-Fi de la maison** : `https://<adresse IP du NAS>:8081` (par exemple `https://192.168.1.50:8081`).
 
 1. Le navigateur prévient que la connexion n'est pas privée : le certificat est auto-signé, c'est normal. Pour être sûr que c'est bien votre NAS, comparez l'empreinte affichée par le navigateur (cadenas → certificat → empreinte SHA-256) avec celle du journal, puis choisissez *Continuer*.
-2. Connectez-vous avec le mot de passe initial du journal, puis **changez-le** (menu *Mot de passe*).
+2. Connectez-vous avec le mot de passe initial du journal. L'administration demande aussitôt de le **remplacer** : rien d'autre n'est accessible avant (il est lisible dans le journal du conteneur).
 
 On y trouve :
 
@@ -83,19 +83,19 @@ On y trouve :
 - l'**activité des 7 derniers jours** : connexions, alertes relayées (leur nombre seulement, le contenu reste chiffré), sessions du relais 4G, refus ;
 - le **journal** des connexions, refus et actions, conservé entre les redémarrages, filtrable et **téléchargeable en CSV**.
 
-L'administration refuse toute connexion qui ne vient pas du réseau local. **Ne redirigez jamais le port 8081 sur la box.** Mot de passe oublié : ajoutez `ADMIN_PASSWORD: "un nouveau mot de passe"` dans `environment` du projet, redémarrez, connectez-vous, puis retirez la ligne.
+L'administration refuse toute connexion qui ne vient pas du réseau local, toute connexion relayée par un proxy (Nginx Proxy Manager…) et toute connexion dont Docker masque l'origine. **Ne redirigez jamais le port 8081 sur la box, et ne créez pas d'hôte vers ce port dans un proxy inverse.** Pour aller plus loin, publiez le port sur l'adresse locale du NAS seulement : dans `ports`, remplacez `"8081:8081/tcp"` par `"<adresse IP du NAS>:8081:8081/tcp"` (par exemple `"192.168.1.50:8081:8081/tcp"`). Mot de passe oublié : ajoutez `ADMIN_PASSWORD: "un nouveau mot de passe"` dans `environment` du projet, redémarrez, connectez-vous, puis retirez la ligne.
 
 ## 6. Relier les téléphones
 
 1. **Téléphone bébé** : *Réglages → Accès à distance* → **Scanner le QR code du NAS**, en visant le QR code de l'administration (*Enrôlement → Afficher le code et le QR code*). À défaut, saisir l'adresse `penpenic-bebe.duckdns.org` et le code (majuscules, espaces et tirets indifférents), puis **Enregistrer**. L'état passe à « Connecté au NAS ».
 2. **Téléphones parents** : les ré-appairer une fois, à la maison, par QR code. Ils reçoivent l'adresse du NAS, et le téléphone bébé les déclare lui-même au serveur.
-3. Hors de la maison, **Écouter** et **Veille** passent automatiquement par le NAS.
+3. Hors de la maison, **Écouter** et **Alertes seules** passent automatiquement par le NAS.
 
 Un parent retiré sur le téléphone bébé perd aussitôt l'accès au NAS.
 
 ## Mettre à jour
 
-L'image `edge` suit la version en développement ; après la version 1.0, remplacer `:edge` par `:1` dans le projet pour recevoir les correctifs.
+L'image `:0` suit la dernière version publiée de la série 0 : chaque version est signée et attestée par la CI du dépôt, jamais du code en cours de développement. Pour figer une version, indiquer son numéro complet (`:0.4.0`) ; après la version 1.0, passer à `:1`. L'image `edge` (chaque fusion, non publiée en version) ne sert qu'aux essais.
 
 Pour appliquer une nouvelle version : dans **Docker → Projet → babyphone**, arrêter le projet, supprimer l'image `ghcr.io/ppierre89/babyphone-signaling` dans **Image**, puis redémarrer le projet (l'image la plus récente est retéléchargée). Les familles, le code et le certificat sont dans le volume `babyphone_data` : ils sont conservés.
 
