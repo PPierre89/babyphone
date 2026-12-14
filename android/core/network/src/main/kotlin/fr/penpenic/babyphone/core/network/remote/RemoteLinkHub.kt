@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
  *
  * @param cipherFor clé de lien partagée avec un appareil, ou `null` s'il n'est pas appairé.
  * @param onLink appelé pour chaque nouvelle liaison (le téléphone bébé y branche ses sessions).
+ * @param floorFor mémoire durable de l'anti-rejeu pour un appareil (voir [PayloadSealer]).
  */
 class RemoteLinkHub(
     private val remote: RemoteSignaling,
@@ -31,6 +32,7 @@ class RemoteLinkHub(
     private val cipherFor: (String) -> AeadCipher?,
     private val scope: CoroutineScope,
     private val onLink: (PeerLink) -> Unit = {},
+    private val floorFor: (String) -> ReplayFloor? = { null },
 ) {
     private val links = mutableMapOf<String, RemotePeerLink>()
 
@@ -54,6 +56,7 @@ class RemoteLinkHub(
     fun close() {
         job.cancel()
         remote.onMessage = {}
+        synchronized(links) { sealers.values.toList() }.forEach { it.flush() }
         synchronized(links) { links.values.toList() }.forEach { it.close() }
     }
 
@@ -66,7 +69,7 @@ class RemoteLinkHub(
         val link = synchronized(links) {
             links[peerId]?.takeUnless { it.closed.value } ?: run {
                 val cipher = cipherFor(peerId) ?: return null
-                val sealer = sealers.getOrPut(peerId) { PayloadSealer(cipher) }
+                val sealer = sealers.getOrPut(peerId) { PayloadSealer(cipher, floor = floorFor(peerId)) }
                 RemotePeerLink(peerId, sealer).also {
                     links[peerId] = it
                     created = it

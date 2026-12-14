@@ -45,6 +45,7 @@ import fr.penpenic.babyphone.core.network.decodePayload
 import fr.penpenic.babyphone.core.network.lan.BabyEndpoint
 import fr.penpenic.babyphone.core.network.lan.LanDiscovery
 import fr.penpenic.babyphone.core.network.lan.LanSignalingClient
+import fr.penpenic.babyphone.core.network.remote.PrefsReplayFloor
 import fr.penpenic.babyphone.core.network.remote.RemoteLinkHub
 import fr.penpenic.babyphone.core.network.remote.RemoteSignaling
 import fr.penpenic.babyphone.core.network.remote.RemoteState
@@ -252,7 +253,13 @@ class ParentListenService : LifecycleService() {
         lifecycleScope.launch {
             val cfg = store.current()
             val signaling = RemoteSignaling(url, family, cfg.deviceId, identity, lifecycleScope, appVersion = AppInfo.version(this@ParentListenService))
-            hub = RemoteLinkHub(signaling, cfg.deviceId, { id -> if (id == baby.id) AndroidLinkKeyStore.cipher(id) else null }, lifecycleScope)
+            hub = RemoteLinkHub(
+                signaling,
+                cfg.deviceId,
+                { id -> if (id == baby.id) AndroidLinkKeyStore.cipher(id) else null },
+                lifecycleScope,
+                floorFor = { id -> PrefsReplayFloor(this@ParentListenService, id) },
+            )
             remote = signaling
             signaling.start()
         }
@@ -440,6 +447,7 @@ class ParentListenService : LifecycleService() {
             ),
             getString(R.string.parent_alert_text, time),
             listenAction = ParentListenState.snapshot.value.status != ListenStatus.LISTENING,
+            urgent = kind == JournalKind.CRY,
         )
     }
 
@@ -448,32 +456,20 @@ class ParentListenService : LifecycleService() {
         getString(R.string.parent_lost_title),
         getString(R.string.parent_lost_text),
         listenAction = false,
+        urgent = true,
     )
 
-    private fun notify(id: Int, title: String, text: String, listenAction: Boolean) {
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(
-            NotificationChannel(ALERT_CHANNEL_ID, getString(R.string.parent_alert_channel), NotificationManager.IMPORTANCE_HIGH).apply {
-                enableVibration(true)
-            },
-        )
-        val builder = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
-            .setSmallIcon(fr.penpenic.babyphone.core.data.R.drawable.ic_stat_babyphone)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setContentIntent(openAppIntent())
-            .setAutoCancel(true)
-        if (listenAction) {
-            val listen = PendingIntent.getService(
+    private fun notify(id: Int, title: String, text: String, listenAction: Boolean, urgent: Boolean = false) {
+        val listen = if (listenAction) {
+            getString(R.string.parent_listen_now) to PendingIntent.getService(
                 this, 1,
                 Intent(this, ParentListenService::class.java).setAction(ACTION_LISTEN_NOW),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
-            builder.addAction(0, getString(R.string.parent_listen_now), listen)
+        } else {
+            null
         }
-        manager.notify(id, builder.build())
+        ParentAlerts.post(this, id, title, text, urgent, listen)
     }
 
     private fun openAppIntent(): PendingIntent? = packageManager.getLaunchIntentForPackage(packageName)?.let {
@@ -520,7 +516,6 @@ class ParentListenService : LifecycleService() {
 
     companion object {
         private const val CHANNEL_ID = "parent_listen"
-        private const val ALERT_CHANNEL_ID = "parent_alerts"
         private const val NOTIFICATION_ID = 2
         private const val LOST_NOTIFICATION_ID = 3
         private const val ALERT_NOTIFICATION_ID = 4

@@ -17,8 +17,14 @@ enum class Sensitivity(val marginDb: Double, val motionFraction: Double) {
 /** Ce qui déclenche une notification sur le téléphone parent. */
 enum class AlertFilter { CRY_ONLY, ANY_NOISE, NONE }
 
-/** Écoute continue (le son en permanence) ou veille (seulement les alertes, très économe). */
+/** Écoute continue (le son en permanence) ou alertes seules (très économe). */
 enum class ListenMode { CONTINUOUS, ALERTS_ONLY }
+
+/**
+ * Thème du téléphone parent. AUTO : Nuit de 20 h à 7 h, et à toute heure si le système est sombre ;
+ * NIGHT : toujours Nuit ; SYSTEM : comme le réglage du téléphone. Le téléphone bébé est toujours en Nuit.
+ */
+enum class ThemeMode { AUTO, NIGHT, SYSTEM }
 
 /**
  * Appareil de confiance, appairé par QR code.
@@ -59,7 +65,10 @@ data class LocalConfig(
     val remoteEnrolled: Boolean = false,
     val sensitivity: Sensitivity = Sensitivity.MEDIUM,
     val alertFilter: AlertFilter = AlertFilter.ANY_NOISE,
+    /** Côté parent : dernier mode d'écoute choisi, proposé en premier au lancement suivant. */
     val listenMode: ListenMode = ListenMode.CONTINUOUS,
+    /** Côté parent : thème de l'application (voir [ThemeMode]). */
+    val themeMode: ThemeMode = ThemeMode.AUTO,
     val useFrontCamera: Boolean = false,
     /** Côté bébé : détection de mouvement par la caméra (désactivée par défaut : la caméra reste allumée). */
     val motionDetection: Boolean = false,

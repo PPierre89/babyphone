@@ -12,8 +12,9 @@
 
 services:
   babyphone:
-    # « edge » : version de développement. Après la version 1.0, mettre « :1 » (correctifs automatiques).
-    image: ghcr.io/ppierre89/babyphone-signaling:edge
+    # « :0 » : dernière version publiée (signée, attestée) de la série 0, jamais le code en cours de développement.
+    # Pour figer une version précise : « :0.4.0 ». Après la version 1.0 : « :1 ».
+    image: ghcr.io/ppierre89/babyphone-signaling:0
     container_name: babyphone
     restart: unless-stopped
     environment:
@@ -25,7 +26,9 @@ services:
       - "8443:8443/tcp"               # la box redirige son port 443 vers ce port du NAS (inutile avec REVERSE_PROXY)
       - "3478:3478/udp"               # relais 4G
       - "49160-49200:49160-49200/udp" # relais 4G
-      - "8081:8081/tcp"               # administration : réseau local SEULEMENT, ne pas rediriger sur la box
+      # Administration : réseau local SEULEMENT, ne pas rediriger sur la box. Mieux : la publier sur l'adresse
+      # locale du NAS uniquement, par exemple "192.168.1.50:8081:8081/tcp" (voir deploy/README.md).
+      - "8081:8081/tcp"
     volumes:
       # Familles, clés publiques, certificat et secrets générés : conservés lors des mises à jour.
       - babyphone_data:/data

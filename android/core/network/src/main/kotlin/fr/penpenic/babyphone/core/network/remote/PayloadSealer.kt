@@ -19,13 +19,21 @@ import kotlin.math.abs
  * - Données associées : type, émetteur et destinataire. Le NAS ne peut ni lire le contenu,
  *   ni le modifier, ni le présenter comme venant d'un autre appareil ou d'un autre type.
  * - Anti-rejeu : horodatage dans le contenu chiffré (± [maxSkewMs]) et mémoire des nonces récents.
+ *   La mémoire des nonces disparaît au redémarrage de l'application : [floor] garde l'horodatage du dernier
+ *   message accepté, et tout message envoyé avant lui est refusé au lancement suivant.
  */
 class PayloadSealer(
     private val cipher: AeadCipher,
     private val clock: () -> Long = System::currentTimeMillis,
     private val maxSkewMs: Long = 120_000,
+    private val floor: ReplayFloor? = null,
 ) {
     private val seen = LinkedHashMap<String, Long>()
+
+    /** Horodatage (horloge de l'émetteur) du dernier message accepté lors d'un lancement précédent. */
+    private val startFloor = floor?.load() ?: 0L
+    private var newest = startFloor
+    private var savedAt = 0L
 
     fun seal(message: SignalingMessage, from: String, to: String): SignalingMessage {
         val plain = buildJsonObject {
@@ -46,6 +54,7 @@ class PayloadSealer(
         val sentAt = obj["t"]?.jsonPrimitive?.longOrNull ?: return null
         val now = clock()
         if (abs(now - sentAt) > maxSkewMs) return null
+        if (sentAt <= startFloor) return null
         val nonce = Secrets.b64(blob.copyOf(NONCE_BYTES))
         synchronized(seen) {
             val iterator = seen.entries.iterator()
@@ -53,8 +62,21 @@ class PayloadSealer(
                 if (now - iterator.next().value > 2 * maxSkewMs) iterator.remove() else break
             }
             if (seen.put(nonce, now) != null) return null
+            if (sentAt > newest) {
+                newest = sentAt
+                // Écrit au plus toutes les 5 s : les messages de niveau sonore arrivent plusieurs fois par seconde.
+                if (floor != null && now - savedAt >= SAVE_EVERY_MS) {
+                    floor.save(newest)
+                    savedAt = now
+                }
+            }
         }
         return message.copy(payload = obj["p"])
+    }
+
+    /** Enregistre le dernier horodatage accepté (à l'arrêt de la liaison). */
+    fun flush() {
+        synchronized(seen) { if (newest > startFloor) floor?.save(newest) }
     }
 
     private fun aad(type: String, from: String, to: String) = "babyphone-seal-v1|$type|$from|$to".toByteArray()
@@ -62,6 +84,13 @@ class PayloadSealer(
     private companion object {
         const val FIELD = "sealed"
         const val NONCE_BYTES = 12
+        const val SAVE_EVERY_MS = 5_000L
         val json = Json { ignoreUnknownKeys = true }
     }
+}
+
+/** Mémoire durable de l'anti-rejeu : dernier horodatage accepté d'un appareil appairé. */
+interface ReplayFloor {
+    fun load(): Long
+    fun save(sentAt: Long)
 }

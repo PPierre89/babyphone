@@ -2,8 +2,8 @@
 <resources>
     <string name="parent_title">Téléphone parent</string>
     <string name="parent_listen">Écouter</string>
-    <string name="parent_watch">Veille</string>
-    <string name="parent_watch_help">« Veille » : seulement les alertes de pleurs, très économe en batterie et en données. Le son est à un geste.</string>
+    <string name="parent_watch">Alertes seules</string>
+    <string name="parent_watch_help">« Alertes seules » : pas de son en continu, seulement les alertes. Très économe en batterie et en données ; le son reste à un geste.</string>
     <string name="parent_baby_local">Chiffré de bout en bout · Wi-Fi de la maison</string>
     <string name="parent_baby_remote">Maison ou à distance via votre NAS · chiffré</string>
     <string name="parent_pair_another">Appairer un téléphone bébé</string>
@@ -27,7 +27,7 @@
     <string name="parent_cancel">Annuler</string>
 
     <string name="parent_status_connecting">Connexion…</string>
-    <string name="parent_status_watching">En veille, prêt à alerter</string>
+    <string name="parent_status_watching">Alertes seules, prêt à alerter</string>
     <string name="parent_status_listening">À l\'écoute</string>
     <string name="parent_status_reconnecting">Coupure, reconnexion…</string>
     <string name="parent_status_unreachable">Téléphone bébé injoignable</string>
@@ -73,7 +73,7 @@
 
     <string name="parent_channel_name">Écoute du téléphone bébé</string>
     <string name="parent_notification_title">Écoute en cours</string>
-    <string name="parent_notification_watch">Babyphone en veille</string>
+    <string name="parent_notification_watch">Babyphone : alertes seules</string>
     <string name="parent_notification_text">Vous serez prévenu si bébé pleure.</string>
     <string name="parent_alert_channel">Alertes du babyphone</string>
     <string name="parent_alert_cry">Pleurs · %1$s</string>
@@ -128,13 +128,13 @@
     <string name="journal_kind_battery">Batterie faible du téléphone bébé</string>
     <string name="journal_kind_start">Début de la surveillance</string>
     <string name="journal_kind_stop">Fin de la surveillance</string>
-    <string name="parent_title_watch">Téléphone parent · veille</string>
+    <string name="parent_title_watch">Téléphone parent · alertes seules</string>
     <string name="parent_wordmark">babyphone</string>
     <string name="parent_change_role">Changer de rôle</string>
     <string name="parent_version">Babyphone %1$s</string>
     <string name="parent_pair_keys">Clés échangées de téléphone à téléphone</string>
     <string name="parent_halo_listening">À l\'écoute</string>
-    <string name="parent_halo_watching">En veille</string>
+    <string name="parent_halo_watching">Alertes seules</string>
     <string name="parent_halo_calm">Calme</string>
     <string name="parent_halo_noise">Bruit</string>
     <string name="parent_halo_cry">Pleurs</string>
@@ -152,4 +152,28 @@
     <string name="parent_motion_short">Mouvement</string>
     <string name="parent_night_mode_short">Mode nuit</string>
     <string name="parent_link">Liaison</string>
+    <string name="parent_theme">Thème</string>
+    <string name="parent_theme_auto">Automatique</string>
+    <string name="parent_theme_night">Toujours Nuit</string>
+    <string name="parent_theme_system">Comme le téléphone</string>
+    <string name="parent_theme_hint">Automatique : thème Nuit de 20 h à 7 h, et à toute heure si le téléphone est en thème sombre.</string>
+    <string name="parent_alerts_title">Alertes</string>
+    <string name="parent_alerts_volume_hint">Les alertes sonnent sur le volume « alarme », même téléphone en silencieux ou en vibreur. Faites un essai avant la nuit.</string>
+    <string name="parent_alert_test">Tester l\'alerte</string>
+    <string name="parent_alert_test_title">Essai d\'alerte</string>
+    <string name="parent_alert_test_text">Si vous entendez ceci, les alertes vous réveilleront.</string>
+    <string name="parent_alert_channel_description">Pleurs, bruits et perte de liaison avec le téléphone bébé.</string>
+    <string name="parent_full_screen_title">L\'écran ne s\'allumera pas pour une alerte</string>
+    <string name="parent_full_screen_text">Autorisez l\'affichage en plein écran : un pleur allumera l\'écran, même verrouillé.</string>
+    <string name="parent_allow">Autoriser</string>
+    <string name="parent_dnd_title">Mode Ne pas déranger</string>
+    <string name="parent_dnd_text">Les alertes passent si les alarmes sont autorisées dans ce mode (c\'est le réglage par défaut). Pour qu\'elles passent toujours, donnez l\'accès à Babyphone.</string>
+    <string name="parent_dnd_allow">Donner l\'accès</string>
+    <string name="parent_forget_title">Oublier %1$s ?</string>
+    <string name="parent_forget_text">Il faudra refaire l\'appairage pour écouter de nouveau ce téléphone bébé.</string>
+    <string name="parent_alerts_line_cry">Alertes : pleurs seulement</string>
+    <string name="parent_alerts_line_noise">Alertes : pleurs, bruits et mouvements</string>
+    <string name="parent_alerts_line_none">Aucune alerte : seulement l\'écoute</string>
+    <string name="parent_talk_start">ouvrir le micro</string>
+    <string name="parent_talk_stop">couper le micro</string>
 </resources>

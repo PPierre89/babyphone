@@ -21,6 +21,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -235,8 +236,7 @@ fun ActionRonde(label: String, icone: ImageVector, onClick: () -> Unit, modifier
     Column(
         modifier
             .clip(MaterialTheme.shapes.small)
-            .clickable(enabled = enabled, role = Role.Switch, onClick = onClick)
-            .semantics { selected = actif }
+            .toggleable(value = actif, enabled = enabled, role = Role.Switch, onValueChange = { onClick() })
             .padding(4.dp)
             .width(72.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -345,6 +345,23 @@ fun Reglage(libelle: String, coche: Boolean, onChange: (Boolean) -> Unit, modifi
             ),
         )
     }
+}
+
+/**
+ * Confirmation d'une action qu'on ne défait pas d'un geste (arrêter la surveillance, oublier un appareil).
+ * Le bouton de confirmation nomme l'action ; « Annuler » est à gauche.
+ */
+@Composable
+fun Confirmation(titre: String, texte: String, action: String, onConfirmer: () -> Unit, onAnnuler: () -> Unit, annuler: String = "Annuler") {
+    AlertDialog(
+        onDismissRequest = onAnnuler,
+        title = { Text(titre, style = MaterialTheme.typography.titleLarge) },
+        text = { Text(texte, style = MaterialTheme.typography.bodyMedium) },
+        confirmButton = {
+            TextButton(onClick = onConfirmer) { Text(action, style = MaterialTheme.typography.labelLarge, color = Babyphone.colors.corail) }
+        },
+        dismissButton = { TextButton(onClick = onAnnuler) { Text(annuler, style = MaterialTheme.typography.labelLarge) } },
+    )
 }
 
 /** Ligne « libellé … valeur », valeur en chiffres tabulaires. */

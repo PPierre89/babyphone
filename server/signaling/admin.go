@@ -23,6 +23,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -81,6 +82,24 @@ type Admin struct {
 	hash     []byte
 	initial  string
 	sessions map[string]*adminSession
+
+	// perIP limite les essais de mot de passe par adresse (logins reste la limite globale, plus large) :
+	// un appareil du Wi-Fi ne peut plus empêcher le propriétaire de se connecter.
+	perIP   map[string]*ipLimit
+	ipRate  rate.Limit
+	ipBurst int
+
+	// gateways : adresses par lesquelles Docker relaie des connexions dont il masque l'origine
+	// (proxy de ports en IPv6, passerelle du réseau du conteneur). Refusées par lanOnly.
+	gateways []net.IP
+
+	// requireChange impose de remplacer le mot de passe initial avant toute autre page.
+	requireChange bool
+}
+
+type ipLimit struct {
+	limiter *rate.Limiter
+	seen    time.Time
 }
 
 type adminSession struct {
@@ -90,7 +109,9 @@ type adminSession struct {
 
 func newAdmin(rt *Runtime, log *slog.Logger) (*Admin, error) {
 	a := &Admin{
-		rt: rt, log: log, logins: rate.NewLimiter(rate.Every(6*time.Second), 5), sessions: map[string]*adminSession{},
+		rt: rt, log: log, logins: rate.NewLimiter(rate.Every(2*time.Second), 20), sessions: map[string]*adminSession{},
+		perIP: map[string]*ipLimit{}, ipRate: rate.Every(6 * time.Second), ipBurst: 5,
+		gateways: defaultGateways(), requireChange: true,
 		lookupIP: defaultLookupIP, probe: defaultProbe,
 	}
 	var err error
@@ -148,13 +169,17 @@ func (a *Admin) routes() http.Handler {
 	mux.HandleFunc("POST /family/delete", a.authed(a.deleteFamily))
 	mux.HandleFunc("GET /password", a.authed(a.passwordPage))
 	mux.HandleFunc("POST /password", a.authed(a.changePassword))
-	return lanOnly(adminHeaders(mux))
+	return a.lanOnly(adminHeaders(mux))
 }
 
 // --- Garde-fous ---
 
 // lanOnly refuse toute requête qui ne vient pas du réseau local, même si le port était redirigé par erreur sur la box.
-func lanOnly(next http.Handler) http.Handler {
+//
+// L'adresse source ne suffit pas : une connexion relayée par un proxy (Nginx Proxy Manager…) ou par le proxy de
+// ports de Docker (port publié en IPv6) arrive avec une adresse privée, celle du proxy, quelle que soit son origine.
+// On refuse donc aussi les requêtes qui portent un en-tête de proxy, et celles qui viennent de la passerelle Docker.
+func (a *Admin) lanOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host, _, err := net.SplitHostPort(r.RemoteAddr)
 		ip := net.ParseIP(host)
@@ -162,8 +187,72 @@ func lanOnly(next http.Handler) http.Handler {
 			http.Error(w, "Administration réservée au réseau local", http.StatusForbidden)
 			return
 		}
+		for _, h := range []string{"X-Forwarded-For", "X-Real-Ip", "Forwarded"} {
+			if r.Header.Get(h) != "" {
+				http.Error(w, "Administration : connexion directe uniquement, sans proxy", http.StatusForbidden)
+				return
+			}
+		}
+		for _, gw := range a.gateways {
+			if gw.Equal(ip) {
+				http.Error(w, "Administration : origine masquée par Docker. Ouvrez https://<adresse IP du NAS>:8081 depuis le Wi-Fi de la maison", http.StatusForbidden)
+				return
+			}
+		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// defaultGateways lit la passerelle par défaut du conteneur (/proc/net/route) : sous Docker, c'est l'adresse
+// que prennent les connexions relayées par le proxy de ports. Hors Linux ou en cas d'erreur : aucune.
+func defaultGateways() []net.IP {
+	data, err := os.ReadFile("/proc/net/route")
+	if err != nil {
+		return nil
+	}
+	return parseGateways(string(data))
+}
+
+func parseGateways(table string) []net.IP {
+	var out []net.IP
+	for _, line := range strings.Split(table, "\n")[1:] {
+		f := strings.Fields(line)
+		if len(f) < 3 || f[1] != "00000000" {
+			continue
+		}
+		v, err := strconv.ParseUint(f[2], 16, 32)
+		if err != nil || v == 0 {
+			continue
+		}
+		// Valeur en ordre little-endian (octets de poids faible en premier).
+		out = append(out, net.IPv4(byte(v), byte(v>>8), byte(v>>16), byte(v>>24)))
+	}
+	return out
+}
+
+// allowLogin : limite par adresse (5 essais, puis un toutes les 6 s), puis limite globale plus large.
+func (a *Admin) allowLogin(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	now := time.Now()
+	a.mu.Lock()
+	if len(a.perIP) > 256 {
+		for k, v := range a.perIP {
+			if now.Sub(v.seen) > 10*time.Minute {
+				delete(a.perIP, k)
+			}
+		}
+	}
+	l, ok := a.perIP[host]
+	if !ok {
+		l = &ipLimit{limiter: rate.NewLimiter(a.ipRate, a.ipBurst)}
+		a.perIP[host] = l
+	}
+	l.seen = now
+	a.mu.Unlock()
+	return l.limiter.Allow() && a.logins.Allow()
 }
 
 func adminHeaders(next http.Handler) http.Handler {
@@ -200,6 +289,15 @@ func (a *Admin) authed(next authedHandler) http.HandlerFunc {
 				return
 			}
 		}
+		// Le mot de passe initial a été écrit dans le journal Docker : il doit être remplacé avant tout le reste.
+		if a.requireChange && a.initialPassword() != "" && r.URL.Path != "/password" && r.URL.Path != "/logout" {
+			if r.Method == http.MethodGet {
+				http.Redirect(w, r, "/password", http.StatusSeeOther)
+			} else {
+				http.Error(w, "Remplacez d'abord le mot de passe initial", http.StatusForbidden)
+			}
+			return
+		}
 		next(w, r, s)
 	}
 }
@@ -231,7 +329,7 @@ func (a *Admin) loginPage(w http.ResponseWriter, r *http.Request) {
 
 func (a *Admin) login(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
-	if !a.logins.Allow() {
+	if !a.allowLogin(r) {
 		w.WriteHeader(http.StatusTooManyRequests)
 		a.render(w, "login", map[string]any{"Error": "Trop de tentatives : réessayez dans une minute.", "Fingerprint": a.fingerprint})
 		return
@@ -538,7 +636,7 @@ func (a *Admin) changePassword(w http.ResponseWriter, r *http.Request, s *adminS
 	hash := a.hash
 	a.mu.Unlock()
 	switch {
-	case !a.logins.Allow():
+	case !a.allowLogin(r):
 		fail("Trop de tentatives : réessayez dans une minute.")
 	case bcrypt.CompareHashAndPassword(hash, []byte(current)) != nil:
 		fail("Mot de passe actuel incorrect.")

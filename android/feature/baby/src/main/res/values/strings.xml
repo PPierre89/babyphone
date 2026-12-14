@@ -89,4 +89,17 @@
     <string name="baby_light_red">Rouge</string>
     <string name="baby_light_blue">Bleu</string>
     <string name="baby_light_green">Vert</string>
+    <string name="baby_pairing_closed">Appairage fermé après plusieurs tentatives refusées. Affichez un nouveau QR code si besoin.</string>
+    <string name="baby_no_parent_title">Aucun téléphone parent appairé</string>
+    <string name="baby_no_parent_text">Personne ne sera prévenu tant qu\'un téléphone parent n\'est pas appairé.</string>
+    <string name="baby_first_title">Pour commencer</string>
+    <string name="baby_first_step1">Démarrez la surveillance sur ce téléphone.</string>
+    <string name="baby_first_step2">Touchez « Appairer un parent », puis visez le QR code avec le téléphone parent.</string>
+    <string name="baby_first_step3">Posez ce téléphone à un mètre du lit, branché, micro vers l\'enfant.</string>
+    <string name="baby_stop_title">Arrêter la surveillance ?</string>
+    <string name="baby_stop_text">Les téléphones parents ne recevront plus aucune alerte. Ils seront prévenus de la coupure.</string>
+    <string name="baby_stop_confirm">Arrêter</string>
+    <string name="baby_cancel">Annuler</string>
+    <string name="baby_forget_title">Retirer %1$s ?</string>
+    <string name="baby_forget_text">Ce téléphone ne pourra plus écouter la chambre. Il faudra refaire l\'appairage pour le rajouter.</string>
 </resources>

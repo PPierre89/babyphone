@@ -60,6 +60,7 @@ import fr.penpenic.babyphone.core.ui.BoutonIcone
 import fr.penpenic.babyphone.core.ui.BoutonPrincipal
 import fr.penpenic.babyphone.core.ui.BoutonTonal
 import fr.penpenic.babyphone.core.ui.Carte
+import fr.penpenic.babyphone.core.ui.Confirmation
 import fr.penpenic.babyphone.core.ui.EnTete
 import fr.penpenic.babyphone.core.ui.LevelMeter
 import fr.penpenic.babyphone.core.ui.Sceau
@@ -87,6 +88,7 @@ fun BabyScreen(onChangeRole: () -> Unit, modifier: Modifier = Modifier) {
     val config by store.config.collectAsStateWithLifecycle(initialValue = null)
     var micDenied by remember { mutableStateOf(false) }
     var unrestricted by remember { mutableStateOf(true) }
+    var confirmStop by remember { mutableStateOf(false) }
 
     LifecycleResumeEffect(Unit) {
         BabyMonitorState.setScreenVisible(true)
@@ -148,8 +150,18 @@ fun BabyScreen(onChangeRole: () -> Unit, modifier: Modifier = Modifier) {
                 Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
+                // Un parent déjà à l'écoute prouve un appairage, même si la config n'est pas encore relue.
+                val noParent = config?.parents?.isEmpty() == true && state.localListeners + state.remoteListeners == 0
                 if (state.running) {
                     MonitorHero(state)
+                    if (noParent) {
+                        Bandeau(
+                            titre = stringResource(R.string.baby_no_parent_title),
+                            texte = stringResource(R.string.baby_no_parent_text),
+                            icone = BabyphoneIcons.Appairer,
+                            ton = Ton.INFO,
+                        )
+                    }
                     MonitorLevel(state, level)
                     if (!unrestricted) {
                         Bandeau(
@@ -160,14 +172,21 @@ fun BabyScreen(onChangeRole: () -> Unit, modifier: Modifier = Modifier) {
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        BoutonTonal(stringResource(R.string.baby_pair_button), { BabyMonitorService.startPairing(context) }, Modifier.weight(1f), icone = BabyphoneIcons.Appairer)
-                        BoutonDanger(stringResource(R.string.baby_stop), { BabyMonitorService.stop(context) }, icone = BabyphoneIcons.Arret)
+                        val pair = { BabyMonitorService.startPairing(context) }
+                        // Tant qu'aucun parent n'est appairé, c'est l'action à faire : elle passe en bouton principal.
+                        if (noParent) {
+                            BoutonPrincipal(stringResource(R.string.baby_pair_button), pair, Modifier.weight(1f), icone = BabyphoneIcons.Appairer)
+                        } else {
+                            BoutonTonal(stringResource(R.string.baby_pair_button), pair, Modifier.weight(1f), icone = BabyphoneIcons.Appairer)
+                        }
+                        BoutonDanger(stringResource(R.string.baby_stop), { confirmStop = true }, icone = BabyphoneIcons.Arret)
                     }
                     Aide(stringResource(R.string.baby_screen_on_hint))
                     NightLightControls(state)
                     LullabyControls(state)
                 } else {
                     IdleHero()
+                    if (noParent) FirstSteps()
                     BoutonPrincipal(
                         stringResource(R.string.baby_start),
                         onClick = { launcher.launch(permissions) },
@@ -188,6 +207,35 @@ fun BabyScreen(onChangeRole: () -> Unit, modifier: Modifier = Modifier) {
     }
 
     if (dialogOpen) PairingDialog(state)
+    // Le téléphone bébé est à portée de l'enfant : l'arrêt se confirme.
+    if (confirmStop) {
+        Confirmation(
+            titre = stringResource(R.string.baby_stop_title),
+            texte = stringResource(R.string.baby_stop_text),
+            action = stringResource(R.string.baby_stop_confirm),
+            annuler = stringResource(R.string.baby_cancel),
+            onConfirmer = {
+                confirmStop = false
+                BabyMonitorService.stop(context)
+            },
+            onAnnuler = { confirmStop = false },
+        )
+    }
+}
+
+/** Premier lancement : les trois étapes, dans l'ordre. */
+@Composable
+private fun FirstSteps() {
+    Carte(titre = stringResource(R.string.baby_first_title)) {
+        listOf(R.string.baby_first_step1, R.string.baby_first_step2, R.string.baby_first_step3).forEachIndexed { i, step ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+                Box(Modifier.size(28.dp).clip(CircleShape).background(Babyphone.colors.ambreVoile), contentAlignment = Alignment.Center) {
+                    Text("${i + 1}", style = BabyphoneTextStyles.chiffres, color = Babyphone.colors.ambre)
+                }
+                Text(stringResource(step), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(top = 2.dp))
+            }
+        }
+    }
 }
 
 /** Avant de démarrer : le signe, une phrase, et où poser le téléphone. */

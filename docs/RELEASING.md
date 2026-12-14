@@ -34,11 +34,20 @@ La version installée s'affiche en haut de l'application (*Version X.Y.Z*) et da
 
 - **Téléphones** : télécharger `babyphone-X.Y.Z.apk` depuis la page de la release et l'installer par-dessus la version précédente, sur les deux téléphones. Les données et l'appairage sont conservés tant que la clé de signature ne change pas.
 - **Premier passage d'un APK de test à un APK de release** : les clés sont différentes, Android refuse la mise à jour. Désinstaller l'application une fois sur chaque téléphone, installer la release, refaire l'appairage.
-- **NAS** : voir [deploy/README.md](../deploy/README.md#mettre-à-jour). Le projet Docker peut suivre `edge` (chaque fusion), une version précise (`0.3.2`) ou une série (`0.3`, correctifs compris).
+- **NAS** : voir [deploy/README.md](../deploy/README.md#mettre-à-jour). Le projet Docker suit par défaut `:0` (dernière version publiée) ; il peut aussi viser une version précise (`0.3.2`) ou une série (`0.3`, correctifs compris). `edge` (chaque fusion) est réservé aux essais.
 
 ### Image publique (une seule fois)
 
 À la première publication, GitHub peut créer l'image en privé : le NAS ne pourrait pas la télécharger. Sur le site GitHub : votre profil → **Packages** → `babyphone-signaling` → **Package settings** → **Change visibility** → **Public**. L'image `edge` est la même : un seul réglage suffit pour toutes les versions.
+
+## Verrous de publication (une seule fois)
+
+Chaque fusion dans `main` peut produire un APK signé que les téléphones acceptent comme mise à jour. Deux réglages, sur le site GitHub, empêchent qu'une erreur ou un accès volé y suffise :
+
+1. **Approbation avant signature** : *Settings → Environments → release* (créé au premier passage du workflow ; sinon **New environment** → `release`) → cocher **Required reviewers**, s'ajouter, **Save protection rules**. Les jobs `android` et `image` de `Release` attendent alors un clic sur **Review deployments → Approve and deploy** dans l'onglet *Actions*.
+2. **Protection de `main`** : *Settings → Rules → Rulesets → New ruleset → New branch ruleset* → nom `main`, **Enforcement status : Active**, **Target branches : Add target → Include default branch**, puis cocher **Restrict deletions**, **Require a pull request before merging** (0 approbation requise : un seul mainteneur), **Require status checks to pass** avec `title` et `versions`, et **Block force pushes** → **Create**.
+
+À activer aussi : *Settings → Code security → Dependabot security updates → Enable* (correctifs de sécurité proposés dès qu'une faille est publiée, sans attendre la PR hebdomadaire).
 
 ## Clé de signature (une seule fois)
 

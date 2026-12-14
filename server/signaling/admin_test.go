@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -43,7 +44,10 @@ func newTestAdminWith(t *testing.T, code string) (*Admin, *Runtime, *adminClient
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.logins = rate.NewLimiter(rate.Inf, 0) // limite testée à part (TestAdminLoginRateLimit)
+	a.logins = rate.NewLimiter(rate.Inf, 0) // limites testées à part (TestAdminLoginRateLimit, TestAdminLoginLimitPerAddress)
+	a.ipRate = rate.Inf
+	a.gateways = nil
+	a.requireChange = false // testé à part (TestAdminRequiresInitialPasswordChange)
 	return a, rt, &adminClient{t: t, h: a.routes()}
 }
 
@@ -96,6 +100,9 @@ func (c *adminClient) login(password string) {
 		}
 	}
 	page := c.get("/")
+	if page.Code == http.StatusSeeOther { // mot de passe initial à remplacer : le jeton est sur la page du mot de passe
+		page = c.get(page.Header().Get("Location"))
+	}
 	m := csrfPattern.FindStringSubmatch(page.Body.String())
 	if m == nil {
 		c.t.Fatalf("jeton anti-CSRF absent du tableau de bord")
@@ -305,5 +312,69 @@ func TestFrenchFormatting(t *testing.T) {
 	old := time.Date(2026, 3, 4, 10, 30, 0, 0, time.Local)
 	if got := frenchTime(old); got != "4 mars 2026, 10:30" {
 		t.Errorf("date : %q", got)
+	}
+}
+
+func TestAdminRefusesProxiedAndDockerRelayed(t *testing.T) {
+	a, _, c := newTestAdmin(t)
+	a.gateways = []net.IP{net.ParseIP("172.18.0.1")}
+	// Relayée par le proxy de ports de Docker : l'adresse est celle de la passerelle, l'origine est inconnue.
+	if rec := c.do(http.MethodGet, "/login", nil, "172.18.0.1:4000"); rec.Code != http.StatusForbidden {
+		t.Errorf("passerelle Docker : attendu 403, reçu %d", rec.Code)
+	}
+	// Relayée par un proxy inverse : refusée même depuis une adresse privée.
+	for _, h := range []string{"X-Forwarded-For", "X-Real-Ip", "Forwarded"} {
+		req := httptest.NewRequest(http.MethodGet, "https://nas.local/login", nil)
+		req.RemoteAddr = "172.18.0.7:4000"
+		req.Header.Set(h, "203.0.113.9")
+		rec := httptest.NewRecorder()
+		c.h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("%s : attendu 403, reçu %d", h, rec.Code)
+		}
+	}
+	// Un appareil du Wi-Fi reste accepté.
+	if rec := c.do(http.MethodGet, "/login", nil, "192.168.1.10:1"); rec.Code != http.StatusOK {
+		t.Errorf("réseau local : attendu 200, reçu %d", rec.Code)
+	}
+}
+
+func TestParseGateways(t *testing.T) {
+	table := "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\n" +
+		"eth0\t00000000\t010012AC\t0003\t0\t0\t0\t00000000\n" +
+		"eth0\t000012AC\t00000000\t0001\t0\t0\t0\t0000FFFF\n"
+	got := parseGateways(table)
+	if len(got) != 1 || !got[0].Equal(net.ParseIP("172.18.0.1")) {
+		t.Fatalf("passerelle attendue 172.18.0.1, obtenu %v", got)
+	}
+}
+
+func TestAdminLoginLimitPerAddress(t *testing.T) {
+	a, _, c := newTestAdmin(t)
+	a.ipRate, a.ipBurst = rate.Every(time.Minute), 3
+	for i := 0; i < 3; i++ {
+		c.do(http.MethodPost, "/login", url.Values{"password": {"essai"}}, "192.168.1.66:1")
+	}
+	if rec := c.do(http.MethodPost, "/login", url.Values{"password": {"essai"}}, "192.168.1.66:1"); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("adresse insistante : attendu 429, reçu %d", rec.Code)
+	}
+	// Le propriétaire, depuis un autre appareil, peut toujours se connecter.
+	if rec := c.do(http.MethodPost, "/login", url.Values{"password": {a.initialPassword()}}, "192.168.1.10:1"); rec.Code != http.StatusSeeOther {
+		t.Fatalf("autre adresse : attendu une connexion (303), reçu %d", rec.Code)
+	}
+}
+
+func TestAdminRequiresInitialPasswordChange(t *testing.T) {
+	a, _, c := newTestAdmin(t)
+	a.requireChange = true
+	c.login(a.initialPassword())
+	if rec := c.get("/"); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/password" {
+		t.Fatalf("mot de passe initial : attendu une redirection vers /password, reçu %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+	if rec := c.get("/enrollment.png"); rec.Code != http.StatusSeeOther {
+		t.Fatalf("QR d'enrôlement avant changement : attendu une redirection, reçu %d", rec.Code)
+	}
+	if rec := c.get("/password"); rec.Code != http.StatusOK {
+		t.Fatalf("page du mot de passe : attendu 200, reçu %d", rec.Code)
 	}
 }
