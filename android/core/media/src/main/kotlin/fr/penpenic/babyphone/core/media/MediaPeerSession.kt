@@ -129,7 +129,8 @@ class MediaPeerSession(
                 RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY),
             )
         }
-        val offer = peer.awaitCreate(offer = true)
+        // Les réglages Opus de l'offre s'appliquent au son que le bébé nous envoie (voir [OpusTuning]).
+        val offer = peer.awaitCreate(offer = true).tunedForBabyphone()
         peer.awaitSetLocal(offer)
         val _ = send(SignalingMessage(type = SignalingMessage.OFFER, payload = offer.toJson()))
     }
@@ -150,7 +151,7 @@ class MediaPeerSession(
         onRemoteDescriptionSet()
         peer.addTrack(microphone, listOf(STREAM_ID))
         if (offer.description.contains("m=video")) camera()?.let { peer.addTrack(it, listOf(STREAM_ID)) }
-        val answer = peer.awaitCreate(offer = false)
+        val answer = peer.awaitCreate(offer = false).tunedForBabyphone()
         peer.awaitSetLocal(answer)
         val _ = send(SignalingMessage(type = SignalingMessage.ANSWER, payload = answer.toJson()))
     }
@@ -202,6 +203,8 @@ class MediaPeerSession(
         const val STREAM_ID = "babyphone"
 
         fun SessionDescription.toJson() = buildJsonObject { put("sdp", JsonPrimitive(description)) }
+
+        fun SessionDescription.tunedForBabyphone() = SessionDescription(type, OpusTuning.apply(description))
 
         fun sessionDescription(type: SessionDescription.Type, payload: JsonObject) =
             SessionDescription(type, payload.getValue("sdp").jsonPrimitive.content)
