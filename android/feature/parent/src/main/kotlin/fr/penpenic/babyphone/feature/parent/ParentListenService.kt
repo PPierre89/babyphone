@@ -348,6 +348,13 @@ class ParentListenService : LifecycleService() {
                     var previous: StatsSample? = null
                     while (isActive) {
                         delay(STATS_INTERVAL_MS)
+                        // Latence et pertes ne servent qu'à l'écran : tableau de bord caché, on ne réveille plus le
+                        // processeur toutes les 2 s pour les mesurer (on attend son retour sans rien faire).
+                        if (!ParentListenState.levelsWanted.value) {
+                            ParentListenState.levelsWanted.first { it }
+                            previous = null
+                            continue
+                        }
                         if (media.state.value != SessionState.CONNECTED) continue
                         val current = media.sample()
                         val quality = LatencyEstimator.estimate(previous, current)
