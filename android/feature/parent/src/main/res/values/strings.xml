@@ -63,7 +63,7 @@
     <string name="parent_metric_duration">Durée</string>
     <string name="parent_metric_latency">Latence estimée</string>
     <string name="parent_metric_loss">Pertes</string>
-    <string name="parent_metric_interruptions">Coupures</string>
+    <string name="parent_metric_interruptions">Reconnexions</string>
     <string name="parent_metric_battery">Batterie du téléphone bébé</string>
     <string name="parent_metric_alert">Dernière alerte</string>
     <string name="parent_alert_kind_cry">pleurs à %1$s</string>
@@ -135,6 +135,7 @@
     <string name="parent_pair_keys">Clés échangées de téléphone à téléphone</string>
     <string name="parent_halo_listening">À l\'écoute</string>
     <string name="parent_halo_watching">Alertes seules</string>
+    <string name="parent_halo_audio_connecting">Connexion du son…</string>
     <string name="parent_halo_calm">Calme</string>
     <string name="parent_halo_noise">Bruit</string>
     <string name="parent_halo_cry">Pleurs</string>
@@ -143,7 +144,7 @@
     <string name="parent_halo_cut">Coupure</string>
     <string name="parent_halo_unreachable">Injoignable</string>
     <string name="parent_halo_since">depuis %1$s</string>
-    <string name="parent_halo_now">en ce moment</string>
+    <string name="parent_halo_ago">il y a %1$s</string>
     <string name="parent_halo_reconnecting">reconnexion…</string>
     <string name="parent_halo_check">vérifiez le téléphone bébé</string>
     <string name="parent_noise_minute">dernière minute</string>

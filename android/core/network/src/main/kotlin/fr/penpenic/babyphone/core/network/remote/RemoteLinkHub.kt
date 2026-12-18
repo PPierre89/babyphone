@@ -6,12 +6,15 @@ import fr.penpenic.babyphone.core.network.SignalingMessage
 import fr.penpenic.babyphone.core.network.Transport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
@@ -25,6 +28,8 @@ import kotlinx.coroutines.launch
  * @param cipherFor clé de lien partagée avec un appareil, ou `null` s'il n'est pas appairé.
  * @param onLink appelé pour chaque nouvelle liaison (le téléphone bébé y branche ses sessions).
  * @param floorFor mémoire durable de l'anti-rejeu pour un appareil (voir [PayloadSealer]).
+ * @param maxQueueAgeMs un message resté plus longtemps en attente de lecture est jeté : il est périmé.
+ * @param clock horloge monotone en millisecondes (remplaçable pour les tests).
  */
 class RemoteLinkHub(
     private val remote: RemoteSignaling,
@@ -33,6 +38,8 @@ class RemoteLinkHub(
     private val scope: CoroutineScope,
     private val onLink: (PeerLink) -> Unit = {},
     private val floorFor: (String) -> ReplayFloor? = { null },
+    private val maxQueueAgeMs: Long = 15_000,
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
     private val links = mutableMapOf<String, RemotePeerLink>()
 
@@ -82,14 +89,23 @@ class RemoteLinkHub(
 
     private fun RemotePeerLink.deliver(message: SignalingMessage) {
         val opened = sealer.open(message, myId) ?: return
-        inbox.trySend(opened)
+        inbox.trySend(Queued(clock(), opened))
     }
+
+    /** Message ouvert et heure (horloge monotone, ms) de son arrivée. */
+    private class Queued(val atMs: Long, val message: SignalingMessage)
 
     private inner class RemotePeerLink(override val peerId: String, val sealer: PayloadSealer) : PeerLink {
         override val transport = Transport.REMOTE
-        val inbox = Channel<SignalingMessage>(capacity = 64)
+
+        // La liaison existe dès que l'appareil est en ligne, même quand personne ne la lit (le parent écoute par
+        // le Wi-Fi) : les messages s'y accumulaient et ressortaient d'un coup, des heures plus tard, au passage par
+        // le NAS (anciens états, anciennes alertes). On garde les plus récents et on jette les messages périmés.
+        val inbox = Channel<Queued>(capacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
         private val _closed = MutableStateFlow(false)
         override val incoming: Flow<SignalingMessage> = inbox.receiveAsFlow()
+            .filter { clock() - it.atMs <= maxQueueAgeMs }
+            .map { it.message }
         override val closed: StateFlow<Boolean> = _closed.asStateFlow()
 
         override fun send(message: SignalingMessage): Boolean =

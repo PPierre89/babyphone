@@ -71,10 +71,10 @@ class WebRtcEngine(
             )
             .setSamplesReadyCallback { samples ->
                 val callback = onMicSamples ?: return@setSamplesReadyCallback
-                if (samples.channelCount != 1) return@setSamplesReadyCallback
-                val pcm = ShortArray(samples.data.size / 2)
-                ByteBuffer.wrap(samples.data).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm)
-                callback(pcm, samples.sampleRate)
+                val interleaved = ShortArray(samples.data.size / 2)
+                ByteBuffer.wrap(samples.data).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(interleaved)
+                // Mono demandé, mais un appareil qui livre plusieurs canaux privait la détection de tout son : on les mélange.
+                callback(downmix(interleaved, samples.channelCount), samples.sampleRate)
             }
             .createAudioDeviceModule()
         factory = PeerConnectionFactory.builder()
@@ -167,6 +167,16 @@ class WebRtcEngine(
     companion object {
         @Volatile
         private var initialized = false
+
+        /** Moyenne des canaux d'un PCM entrelacé ; le mono est rendu tel quel. */
+        internal fun downmix(interleaved: ShortArray, channels: Int): ShortArray {
+            if (channels <= 1) return interleaved
+            return ShortArray(interleaved.size / channels) { i ->
+                var sum = 0
+                for (c in 0 until channels) sum += interleaved[i * channels + c]
+                (sum / channels).toShort()
+            }
+        }
 
         /** Charge la bibliothèque native une fois par processus. */
         @Synchronized

@@ -68,6 +68,7 @@ import fr.penpenic.babyphone.core.network.tls.PinnedTls
 import fr.penpenic.babyphone.core.network.toMessage
 import fr.penpenic.babyphone.feature.pairing.PairingMessages
 import fr.penpenic.babyphone.feature.pairing.PairingPayload
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -78,6 +79,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -160,7 +162,20 @@ class BabyMonitorService : LifecycleService() {
     @Volatile
     private var levelPeak = SoundLevel.SILENCE
 
-    private class Session(val link: PeerLink, val media: MediaPeerSession, val video: Boolean)
+    /** [levelPeak] et [lastLevelAt] sont mis à jour par deux fils (WebRTC et capture locale) au moment des relais. */
+    private val levelLock = Any()
+
+    /** Dernière trame reçue de WebRTC (horloge monotone, ms) : tant qu'elle est récente, WebRTC alimente la détection. */
+    @Volatile
+    private var lastWebRtcSamplesAt = 0L
+
+    /** Liaisons sur lesquelles un parent s'est manifesté : celles qu'il utilise vraiment (voir [updateListeners]). */
+    private val activeLinks = mutableSetOf<String>()
+
+    /** @param startedAt horloge monotone (ms). @property connectedAt établissement de la connexion, ou null. */
+    private class Session(val link: PeerLink, val media: MediaPeerSession, val video: Boolean, val startedAt: Long) {
+        var connectedAt: Long? = null
+    }
 
     private class PairingWindow(val secret: ByteArray, val expiresAtMillis: Long) {
         /** Preuves fausses reçues : au-delà de [MAX_PAIRING_FAILURES], la fenêtre se ferme. */
@@ -228,8 +243,17 @@ class BabyMonitorService : LifecycleService() {
         config = cfg
         detector.marginDb = cfg.sensitivity.marginDb
         // Haut-parleur coupé : ce téléphone ne joue le son reçu que pendant qu'un parent parle (pas d'écho).
-        engine = WebRtcEngine(this, EngineRole.BABY) { pcm, rate -> analyse(pcm, rate) }.also { it.setSpeakerMuted(true) }
+        engine = WebRtcEngine(this, EngineRole.BABY) { pcm, rate ->
+            lastWebRtcSamplesAt = SystemClock.elapsedRealtime()
+            analyse(pcm, rate)
+        }.also { it.setSpeakerMuted(true) }
         startLocalCapture()
+        lifecycleScope.launch(serial) {
+            while (currentCoroutineContext().isActive) {
+                delay(MIC_WATCHDOG_MS)
+                checkMicrophone()
+            }
+        }
 
         val tls = PinnedTls.context(identity) { key -> knownParent(key) != null || pairingOpen() }
         val server = LanSignalingServer(
@@ -310,6 +334,7 @@ class BabyMonitorService : LifecycleService() {
                 withContext(NonCancellable) {
                     if (links[key] === link) {
                         links.remove(key)
+                        activeLinks.remove(key)
                         levelSubscribers.remove(key)
                         hasLevelSubscribers = levelSubscribers.isNotEmpty()
                         if (talkers.remove(key) != null) updateTalk()
@@ -323,32 +348,53 @@ class BabyMonitorService : LifecycleService() {
     }
 
     private suspend fun onMessage(key: String, link: PeerLink, message: SignalingMessage) {
-        when (message.type) {
-            SignalingMessage.OFFER -> startSession(key, link, message)
-            SignalingMessage.ICE -> sessions[key]?.media?.addRemoteCandidate(message.payloadObject())
-            SignalingMessage.HANGUP -> endSession(key)
-            SignalingMessage.COMMAND -> message.decodePayload(CommandPayload.serializer())?.let { applyCommand(it, from = key) }
-            SignalingMessage.PAIR_REQUEST -> if (link is LanConnection) completePairing(link, message)
+        if (activeLinks.add(key)) updateListeners()
+        try {
+            when (message.type) {
+                SignalingMessage.OFFER -> startSession(key, link, message)
+                SignalingMessage.ICE -> sessions[key]?.media?.addRemoteCandidate(message.payloadObject())
+                SignalingMessage.HANGUP -> endSession(key)
+                SignalingMessage.COMMAND -> message.decodePayload(CommandPayload.serializer())?.let { applyCommand(it, from = key) }
+                SignalingMessage.PAIR_REQUEST -> if (link is LanConnection) completePairing(link, message)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Message malformé (autre version de l'application) : on l'ignore. Avant, l'exception remontait
+            // jusqu'au service et arrêtait la surveillance de la chambre.
         }
     }
 
     private suspend fun startSession(key: String, link: PeerLink, offer: SignalingMessage) {
         endSession(key)
-        stopLocalCapture() // un seul usage du micro à la fois : WebRTC prend le relais
+        // Android 9 et avant : le micro ne s'ouvre qu'une fois, WebRTC doit l'avoir pour lui.
+        // Depuis Android 10, la capture locale continue jusqu'à ce que WebRTC fournisse vraiment le son : il n'ouvre
+        // le micro qu'une fois la connexion établie, et la détection s'arrêtait pendant tout ce temps (voir [checkMicrophone]).
+        if (!CONCURRENT_CAPTURE) stopLocalCapture()
         val audio = engine ?: return
         val ice: List<IceServerConfig> = if (link.transport == Transport.REMOTE) remoteIceServers() else emptyList()
         val media = MediaPeerSession(audio, ice, link::send)
         val wantsVideo = offer.payloadObject()["sdp"]?.jsonPrimitive?.contentOrNull?.contains("m=video") == true
-        sessions[key] = Session(link, media, wantsVideo)
+        val session = Session(link, media, wantsVideo, SystemClock.elapsedRealtime())
+        sessions[key] = session
         updateListeners()
         try {
             media.answer(offer.payloadObject(), microphoneTrack()) { if (wantsVideo) ensureCamera()?.track else null }
-        } catch (e: IllegalStateException) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             endSession(key)
+            // Sans réponse, le parent attendait indéfiniment : il relance une session.
+            link.send(SignalingMessage(type = SignalingMessage.HANGUP))
             return
         }
         lifecycleScope.launch(serial) {
-            media.state.first { it == SessionState.FAILED || it == SessionState.CLOSED }
+            media.state.takeWhile { it != SessionState.FAILED && it != SessionState.CLOSED }.collect { state ->
+                if (state == SessionState.CONNECTED && session.connectedAt == null) {
+                    session.connectedAt = SystemClock.elapsedRealtime()
+                    if (!CONCURRENT_CAPTURE) stopLocalCapture()
+                }
+            }
             if (sessions[key]?.media === media) endSession(key)
         }
         broadcastStatus()
@@ -364,13 +410,18 @@ class BabyMonitorService : LifecycleService() {
         broadcastStatus()
     }
 
+    /**
+     * Parents connectés, en écoute comme en veille (avant, un parent en « alertes seules » n'était pas compté et
+     * l'écran affichait « Aucun parent à l'écoute »). Un parent garde une liaison par chemin possible (Wi-Fi et NAS)
+     * mais n'en utilise qu'une : seules comptent celles sur lesquelles il s'est manifesté (il envoie au moins la
+     * commande `levels` en arrivant), et un parent présent sur les deux chemins compte une fois, pour le Wi-Fi.
+     */
     private fun updateListeners() {
-        BabyMonitorState.update { state ->
-            state.copy(
-                localListeners = sessions.keys.count { it.startsWith(Transport.LOCAL.name) },
-                remoteListeners = sessions.keys.count { it.startsWith(Transport.REMOTE.name) },
-            )
-        }
+        val keys = activeLinks + sessions.keys
+        fun parentsOn(transport: Transport) = keys.filter { it.startsWith("${transport.name}/") }.map { it.substringAfter('/') }.toSet()
+        val local = parentsOn(Transport.LOCAL)
+        val remote = parentsOn(Transport.REMOTE) - local
+        BabyMonitorState.update { state -> state.copy(localListeners = local.size, remoteListeners = remote.size) }
     }
 
     private fun microphoneTrack(): AudioTrack =
@@ -612,6 +663,8 @@ class BabyMonitorService : LifecycleService() {
             CommandPayload.LEVELS -> if (from != null) {
                 if (command.on == true) levelSubscribers += from else levelSubscribers -= from
                 hasLevelSubscribers = levelSubscribers.isNotEmpty()
+                // Le parent l'envoie à chaque (re)connexion : il reçoit aussitôt l'état à jour, quel que soit le chemin.
+                links[from]?.send(status().toMessage())
                 return
             }
             CommandPayload.NIGHT_LIGHT -> BabyMonitorState.update {
@@ -678,11 +731,17 @@ class BabyMonitorService : LifecycleService() {
 
     private fun analyse(pcm: ShortArray, sampleRate: Int) {
         val now = System.currentTimeMillis()
-        levelPeak = maxOf(levelPeak, LoudnessDetector.levelDbfs(pcm))
-        if (now - lastLevelAt >= SoundLevel.INTERVAL_MS) {
-            lastLevelAt = now
-            val peak = levelPeak
-            levelPeak = SoundLevel.SILENCE
+        val frameLevel = LoudnessDetector.levelDbfs(pcm)
+        var due: Double? = null
+        synchronized(levelLock) {
+            levelPeak = maxOf(levelPeak, frameLevel)
+            if (now - lastLevelAt >= SoundLevel.INTERVAL_MS) {
+                lastLevelAt = now
+                due = levelPeak
+                levelPeak = SoundLevel.SILENCE
+            }
+        }
+        due?.let { peak ->
             val threshold = detector.thresholdDbfs
             BabyMonitorState.onLevel(peak, threshold, now)
             if (hasLevelSubscribers) {
@@ -708,9 +767,20 @@ class BabyMonitorService : LifecycleService() {
         localCaptureJob = null
     }
 
+    /**
+     * Capture locale, recréée si le micro tombe (serveur audio redémarré, micro pris par un appel…). Avant, une
+     * erreur de lecture faisait tourner la boucle à vide : plus de niveau ni de détection, sans aucun signe.
+     */
     private suspend fun captureLocally() {
-        if (!hasPermission(Manifest.permission.RECORD_AUDIO)) return
+        while (currentCoroutineContext().isActive) {
+            if (hasPermission(Manifest.permission.RECORD_AUDIO)) recordUntilError()
+            delay(LOCAL_CAPTURE_RETRY_MS)
+        }
+    }
+
+    private suspend fun recordUntilError() {
         val minBuffer = AudioRecord.getMinBufferSize(LOCAL_SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        if (minBuffer <= 0) return
         val frame = ShortArray(LOCAL_SAMPLE_RATE / 10) // trames de 100 ms
         val record = try {
             AudioRecord(
@@ -722,17 +792,60 @@ class BabyMonitorService : LifecycleService() {
             )
         } catch (e: SecurityException) {
             return
+        } catch (e: IllegalArgumentException) {
+            return
         }
         try {
+            if (record.state != AudioRecord.STATE_INITIALIZED) return
             record.startRecording()
+            if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) return
             while (currentCoroutineContext().isActive) {
                 val read = record.read(frame, 0, frame.size)
-                if (read <= 0) continue
+                if (read < 0) return // ERROR_DEAD_OBJECT, ERROR_INVALID_OPERATION… : on recrée l'enregistreur
+                if (read == 0) {
+                    delay(EMPTY_READ_PAUSE_MS)
+                    continue
+                }
+                // WebRTC fournit déjà le son de la chambre : on ne l'analyse pas deux fois.
+                if (SystemClock.elapsedRealtime() - lastWebRtcSamplesAt < WEBRTC_FRESH_MS) continue
                 analyse(if (read == frame.size) frame else frame.copyOf(read), LOCAL_SAMPLE_RATE)
             }
+        } catch (e: IllegalStateException) {
+            // Enregistreur inutilisable (micro occupé) : nouvel essai dans un instant.
         } finally {
             val _ = runCatching { record.stop() }
             record.release()
+        }
+    }
+
+    /**
+     * Garantit que la détection reçoit toujours le son de la chambre. WebRTC n'ouvre le micro qu'une fois la session
+     * établie ; avant, la capture locale s'arrêtait dès l'offre du parent, et une session lente ou en échec (NAS,
+     * relais) laissait le téléphone bébé sourd : ni alerte, ni niveau, statut figé côté parent.
+     * Tant que WebRTC ne fournit pas d'échantillons, la capture locale prend le relais.
+     */
+    private suspend fun checkMicrophone() {
+        if (!started) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastWebRtcSamplesAt < WEBRTC_FRESH_MS) {
+            stopLocalCapture() // WebRTC alimente la détection
+            return
+        }
+        if (CONCURRENT_CAPTURE || sessions.isEmpty()) {
+            startLocalCapture()
+            return
+        }
+        // Android 9 et avant : le micro ne se partage pas entre WebRTC et la capture locale.
+        val connected = sessions.filterValues { it.connectedAt != null }
+        if (connected.isEmpty()) {
+            // Session qui tarde à s'établir : la détection reprend en attendant.
+            if (sessions.values.all { now - it.startedAt > CONNECT_GRACE_MS }) startLocalCapture()
+            return
+        }
+        // Session établie mais sans son : WebRTC n'a pas pu ouvrir le micro. On la referme, le parent en relance une.
+        connected.filterValues { now - (it.connectedAt ?: now) > NO_SAMPLES_AFTER_CONNECT_MS }.forEach { (key, session) ->
+            session.link.send(SignalingMessage(type = SignalingMessage.HANGUP))
+            endSession(key)
         }
     }
 
@@ -847,6 +960,15 @@ class BabyMonitorService : LifecycleService() {
         private const val NOTIFICATION_ID = 1
         private const val LOCAL_SAMPLE_RATE = 16_000
         private const val STATUS_INTERVAL_MS = 30_000L
+
+        /** Depuis Android 10, deux enregistrements du micro par la même application reçoivent tous deux le son. */
+        private val CONCURRENT_CAPTURE = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        private const val MIC_WATCHDOG_MS = 1_000L
+        private const val WEBRTC_FRESH_MS = 1_500L
+        private const val CONNECT_GRACE_MS = 5_000L
+        private const val NO_SAMPLES_AFTER_CONNECT_MS = 4_000L
+        private const val LOCAL_CAPTURE_RETRY_MS = 1_000L
+        private const val EMPTY_READ_PAUSE_MS = 20L
         private const val TALK_MAX_MS = 5 * 60_000L
         private const val PAIRING_REQUEST_TIMEOUT_MS = 15_000L
         private const val PAIRING_PREFIX = "pairing:"

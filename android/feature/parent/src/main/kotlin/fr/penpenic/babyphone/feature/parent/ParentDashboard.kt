@@ -152,7 +152,7 @@ internal fun ListeningDashboard(snapshot: ListenSnapshot, onChangeRole: () -> Un
             RoomControls(snapshot)
         }
 
-        JournalCard(snapshot.babyId, now)
+        JournalCard(snapshot.babyId, now, live = true)
         Metrics(snapshot, now)
         BoutonDanger(stringResource(R.string.parent_stop), { ParentListenService.stop(context) }, Modifier.fillMaxWidth(), icone = BabyphoneIcons.Arret)
     }
@@ -162,26 +162,44 @@ internal fun ListeningDashboard(snapshot: ListenSnapshot, onChangeRole: () -> Un
 /** Ce que le halo affiche, selon la liaison et la dernière alerte (moins d'une minute). */
 private data class HaloContent(val etat: HaloEtat, val mot: Int, val dessus: Int?, val dessous: String?)
 
+/** Une alerte reste affichée une minute : le téléphone bébé en renvoie une toutes les 30 s environ tant que ça dure. */
+internal const val RECENT_ALERT_MS = 60_000L
+
+/**
+ * Dernière alerte encore « en cours » à [now], ou null. L'heure de l'alerte est celle de sa réception sur ce téléphone
+ * (voir [ListenSnapshot.lastAlert]) : la comparer à l'horloge du téléphone bébé figeait le halo dès que les deux
+ * horloges différaient.
+ */
+internal fun recentAlert(snapshot: ListenSnapshot, now: Long): AlertPayload? =
+    snapshot.lastAlert?.takeIf { now - it.at < RECENT_ALERT_MS }
+
+/** Ligne au-dessus du mot : en mode écoute continue, la liaison sans le son n'est pas « Alertes seules ». */
+internal fun haloTopLine(snapshot: ListenSnapshot): Int? = when (snapshot.status) {
+    ListenStatus.LISTENING -> R.string.parent_halo_listening
+    ListenStatus.WATCHING ->
+        if (snapshot.mode == ListenMode.CONTINUOUS || snapshot.listenNow || snapshot.videoRequested) R.string.parent_halo_audio_connecting
+        else R.string.parent_halo_watching
+    else -> null
+}
+
 @Composable
 private fun haloContent(snapshot: ListenSnapshot, now: Long): HaloContent {
-    val recent = snapshot.lastAlert?.takeIf { now - it.at < 60_000 }
-    val dessus = when (snapshot.status) {
-        ListenStatus.LISTENING -> R.string.parent_halo_listening
-        ListenStatus.WATCHING -> R.string.parent_halo_watching
-        else -> null
-    }
+    val recent = recentAlert(snapshot, now)
+    val dessus = haloTopLine(snapshot)
+    // « il y a 12 s » plutôt que « en ce moment » : le halo vit, et on sait si les pleurs continuent.
+    val ago = recent?.let { stringResource(R.string.parent_halo_ago, formatSince(now - it.at)) }
     return when (snapshot.status) {
         ListenStatus.CONNECTING, ListenStatus.IDLE -> HaloContent(HaloEtat.CONNEXION, R.string.parent_halo_connecting, null, null)
         ListenStatus.RECONNECTING -> HaloContent(HaloEtat.CONNEXION, R.string.parent_halo_cut, null, stringResource(R.string.parent_halo_reconnecting))
         ListenStatus.UNREACHABLE -> HaloContent(HaloEtat.INJOIGNABLE, R.string.parent_halo_unreachable, null, stringResource(R.string.parent_halo_check))
         ListenStatus.LISTENING, ListenStatus.WATCHING -> when (recent?.kind) {
-            AlertPayload.KIND_CRY -> HaloContent(HaloEtat.PLEURS, R.string.parent_halo_cry, dessus, stringResource(R.string.parent_halo_now))
-            AlertPayload.KIND_MOTION -> HaloContent(HaloEtat.BRUIT, R.string.parent_halo_motion, dessus, stringResource(R.string.parent_halo_now))
+            AlertPayload.KIND_CRY -> HaloContent(HaloEtat.PLEURS, R.string.parent_halo_cry, dessus, ago)
+            AlertPayload.KIND_MOTION -> HaloContent(HaloEtat.BRUIT, R.string.parent_halo_motion, dessus, ago)
             null -> {
                 val since = snapshot.lastAlert?.at ?: snapshot.startedAtMillis
                 HaloContent(HaloEtat.CALME, R.string.parent_halo_calm, dessus, since?.let { stringResource(R.string.parent_halo_since, formatSince(now - it)) })
             }
-            else -> HaloContent(HaloEtat.BRUIT, R.string.parent_halo_noise, dessus, stringResource(R.string.parent_halo_now))
+            else -> HaloContent(HaloEtat.BRUIT, R.string.parent_halo_noise, dessus, ago)
         }
     }
 }
