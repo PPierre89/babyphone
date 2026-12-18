@@ -1,42 +1,27 @@
 package fr.penpenic.babyphone.feature.baby
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.clip
-import fr.penpenic.babyphone.core.data.PairedDevice
-import fr.penpenic.babyphone.core.ui.Aide
-import fr.penpenic.babyphone.core.ui.BabyphoneIcons
-import fr.penpenic.babyphone.core.ui.Bandeau
-import fr.penpenic.babyphone.core.ui.Confirmation
-import fr.penpenic.babyphone.core.ui.BoutonDiscret
-import fr.penpenic.babyphone.core.ui.BoutonTonal
-import fr.penpenic.babyphone.core.ui.Empreinte
-import fr.penpenic.babyphone.core.ui.Puces
-import fr.penpenic.babyphone.core.ui.Reglage
-import fr.penpenic.babyphone.core.ui.Separateur
-import fr.penpenic.babyphone.core.ui.theme.Babyphone
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,11 +33,30 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import fr.penpenic.babyphone.core.crypto.SignatureVerifier
 import fr.penpenic.babyphone.core.crypto.Secrets
+import fr.penpenic.babyphone.core.crypto.SignatureVerifier
+import fr.penpenic.babyphone.core.data.AppInfo
 import fr.penpenic.babyphone.core.data.BabyphoneStore
+import fr.penpenic.babyphone.core.data.DeviceNames
 import fr.penpenic.babyphone.core.data.LocalConfig
+import fr.penpenic.babyphone.core.data.PairedDevice
 import fr.penpenic.babyphone.core.data.Sensitivity
+import fr.penpenic.babyphone.core.ui.Aide
+import fr.penpenic.babyphone.core.ui.BabyphoneIcons
+import fr.penpenic.babyphone.core.ui.Bandeau
+import fr.penpenic.babyphone.core.ui.BoutonDiscret
+import fr.penpenic.babyphone.core.ui.BoutonPrincipal
+import fr.penpenic.babyphone.core.ui.BoutonTonal
+import fr.penpenic.babyphone.core.ui.ChampNom
+import fr.penpenic.babyphone.core.ui.Confirmation
+import fr.penpenic.babyphone.core.ui.Empreinte
+import fr.penpenic.babyphone.core.ui.EnTetePage
+import fr.penpenic.babyphone.core.ui.Puces
+import fr.penpenic.babyphone.core.ui.Reglage
+import fr.penpenic.babyphone.core.ui.Sceau
+import fr.penpenic.babyphone.core.ui.Separateur
+import fr.penpenic.babyphone.core.ui.Ton
+import fr.penpenic.babyphone.core.ui.theme.Babyphone
 import fr.penpenic.babyphone.feature.pairing.QrScanner
 import kotlinx.coroutines.launch
 
@@ -62,50 +66,75 @@ internal fun sensitivityLabel(level: Sensitivity): Int = when (level) {
     Sensitivity.HIGH -> R.string.baby_sensitivity_high
 }
 
-/** Réglages du téléphone bébé : nom, sensibilité, caméra, mouvement, accès à distance, parents appairés. */
+/**
+ * Page Réglages du téléphone bébé, ouverte par l'icône de l'en-tête. Tout y marche avec ou sans surveillance :
+ * la chambre (nom), les parents (ajouter, retirer), la détection, l'accès à distance (NAS), l'application.
+ */
 @Composable
-internal fun BabySettings(state: BabySnapshot) {
+internal fun BabySettingsPage(state: BabySnapshot, onBack: () -> Unit, onChangeRole: () -> Unit) {
     val context = LocalContext.current
     val store = remember { BabyphoneStore.get(context) }
     val config by store.config.collectAsStateWithLifecycle(initialValue = null)
-    val cfg = config ?: return
     val scope = rememberCoroutineScope()
     fun edit(transform: (LocalConfig) -> LocalConfig) {
         scope.launch { store.update(transform) }
     }
+    BackHandler(onBack = onBack)
 
-    Section(stringResource(R.string.baby_settings), BabyphoneIcons.Reglages) {
-        var name by remember(cfg.deviceName) { mutableStateOf(cfg.deviceName) }
-        OutlinedTextField(
-            value = name,
-            onValueChange = { name = it.take(40) },
-            label = { Text(stringResource(R.string.baby_name)) },
-            singleLine = true,
-            shape = MaterialTheme.shapes.small,
-            modifier = Modifier.fillMaxWidth(),
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        EnTetePage(
+            titre = stringResource(R.string.baby_settings),
+            surtitre = config?.deviceName?.ifBlank { null } ?: stringResource(R.string.baby_title),
+            retour = stringResource(R.string.baby_back),
+            onRetour = onBack,
         )
-        if (name.isNotBlank() && name != cfg.deviceName) {
-            BoutonDiscret(stringResource(R.string.baby_save), onClick = { edit { it.copy(deviceName = name.trim()) } })
-        }
-
-        Text(stringResource(R.string.baby_sensitivity), style = MaterialTheme.typography.titleSmall)
-        Puces(Sensitivity.entries.map { it to stringResource(sensitivityLabel(it)) }, cfg.sensitivity, { level -> edit { it.copy(sensitivity = level) } })
-        Separateur()
-        Reglage(stringResource(R.string.baby_front_camera), cfg.useFrontCamera, { front -> edit { it.copy(useFrontCamera = front) } })
-        Separateur()
-        Reglage(
-            stringResource(R.string.baby_motion),
-            cfg.motionDetection,
-            { on -> edit { it.copy(motionDetection = on) } },
-            aide = stringResource(R.string.baby_motion_hint),
-        )
-        if (cfg.motionDetection) {
-            Puces(Sensitivity.entries.map { it to stringResource(sensitivityLabel(it)) }, cfg.motionSensitivity, { level -> edit { it.copy(motionSensitivity = level) } })
+        val cfg = config ?: return@Column
+        Column(
+            Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            Section(stringResource(R.string.baby_section_room), BabyphoneIcons.Berceuse) {
+                ChampNom(
+                    nom = cfg.deviceName,
+                    libelle = stringResource(R.string.baby_name),
+                    enregistrer = stringResource(R.string.baby_save),
+                    enregistre = stringResource(R.string.baby_name_saved),
+                    aide = stringResource(R.string.baby_name_hint),
+                    onEnregistrer = { name -> DeviceNames.clean(name)?.let { clean -> edit { it.copy(deviceName = clean) } } },
+                )
+            }
+            ParentsSection(cfg)
+            Section(stringResource(R.string.baby_section_detection), BabyphoneIcons.Ecoute) {
+                Text(stringResource(R.string.baby_sensitivity), style = MaterialTheme.typography.titleSmall)
+                Puces(Sensitivity.entries.map { it to stringResource(sensitivityLabel(it)) }, cfg.sensitivity, { level -> edit { it.copy(sensitivity = level) } })
+                Separateur()
+                Reglage(
+                    stringResource(R.string.baby_motion),
+                    cfg.motionDetection,
+                    { on -> edit { it.copy(motionDetection = on) } },
+                    aide = stringResource(R.string.baby_motion_hint),
+                )
+                if (cfg.motionDetection) {
+                    Puces(Sensitivity.entries.map { it to stringResource(sensitivityLabel(it)) }, cfg.motionSensitivity, { level -> edit { it.copy(motionSensitivity = level) } })
+                }
+                Separateur()
+                Reglage(stringResource(R.string.baby_front_camera), cfg.useFrontCamera, { front -> edit { it.copy(useFrontCamera = front) } })
+            }
+            RemoteSettings(cfg, state, ::edit)
+            Section(stringResource(R.string.baby_section_app), BabyphoneIcons.Reglages) {
+                AppInfo.version(context)?.let { Aide(stringResource(R.string.baby_version, it)) }
+                BoutonDiscret(stringResource(R.string.baby_change_role), onClick = onChangeRole, icone = BabyphoneIcons.Echanger)
+            }
         }
     }
+}
 
-    RemoteSettings(cfg, state, ::edit)
-
+/** Parents appairés, et l'ajout d'un parent : possible à tout moment, surveillance en cours ou non. */
+@Composable
+private fun ParentsSection(cfg: LocalConfig) {
+    val context = LocalContext.current
+    val store = remember { BabyphoneStore.get(context) }
+    val scope = rememberCoroutineScope()
     var forgetting by remember { mutableStateOf<PairedDevice?>(null) }
     forgetting?.let { parent ->
         Confirmation(
@@ -132,12 +161,48 @@ internal fun BabySettings(state: BabySnapshot) {
                 BoutonDiscret(stringResource(R.string.baby_forget), onClick = { forgetting = parent }, couleur = Babyphone.colors.corail)
             }
         }
+        val pair = { BabyMonitorService.startPairing(context) }
+        if (cfg.parents.isEmpty()) {
+            BoutonPrincipal(stringResource(R.string.baby_pair_button), pair, Modifier.fillMaxWidth(), icone = BabyphoneIcons.Appairer)
+        } else {
+            BoutonTonal(stringResource(R.string.baby_pair_button), pair, Modifier.fillMaxWidth(), icone = BabyphoneIcons.Appairer)
+        }
+        Aide(stringResource(R.string.baby_pair_anytime))
     }
 }
 
+/**
+ * Accès à distance : l'état de la connexion d'abord, en clair. Pendant la surveillance, c'est celui du service ;
+ * sinon, une vérification ponctuelle (lancée aussi après chaque enregistrement) confirme que le NAS répond
+ * et enrôle ce téléphone.
+ */
 @Composable
 private fun RemoteSettings(cfg: LocalConfig, state: BabySnapshot, edit: ((LocalConfig) -> LocalConfig) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var check by remember { mutableStateOf<NasCheckResult?>(null) }
+    var checking by remember { mutableStateOf(false) }
+    // Change à chaque enregistrement : relance la vérification quand la surveillance ne tourne pas.
+    var saved by remember { mutableIntStateOf(0) }
+    fun verify() {
+        if (state.running || checking) return
+        checking = true
+        check = null
+        scope.launch {
+            check = NasCheck.run(context)
+            checking = false
+        }
+    }
+    LaunchedEffect(saved) { if (saved > 0) verify() }
+
     Section(stringResource(R.string.baby_remote), BabyphoneIcons.Nas) {
+        if (cfg.serverUrl != null) {
+            RemoteStatusLine(state, check, checking)
+            if (!state.running) {
+                BoutonTonal(stringResource(R.string.baby_remote_check), ::verify, Modifier.fillMaxWidth(), icone = BabyphoneIcons.Nas, enabled = !checking)
+            }
+            Separateur()
+        }
         Aide(stringResource(R.string.baby_remote_help))
         // On accepte « monbebe.duckdns.org » aussi bien que « wss://… » ou « https://… ».
         var address by remember(cfg.serverUrl) { mutableStateOf(cfg.serverUrl?.removePrefix("wss://").orEmpty()) }
@@ -163,6 +228,7 @@ private fun RemoteSettings(cfg: LocalConfig, state: BabySnapshot, edit: ((LocalC
                             scanError = true
                         } else {
                             edit { it.copy(serverUrl = enrollment.first, enrollmentToken = enrollment.second, remoteEnrolled = false) }
+                            saved++
                         }
                     })
                 },
@@ -203,31 +269,39 @@ private fun RemoteSettings(cfg: LocalConfig, state: BabySnapshot, edit: ((LocalC
                         )
                     }
                     tokenField.clearText()
+                    saved++
                 },
             )
             if (cfg.serverUrl != null) {
-                BoutonDiscret(stringResource(R.string.baby_remote_disable), onClick = { edit { it.copy(serverUrl = null, enrollmentToken = null, remoteEnrolled = false) } })
+                BoutonDiscret(stringResource(R.string.baby_remote_disable), onClick = {
+                    edit { it.copy(serverUrl = null, enrollmentToken = null, remoteEnrolled = false) }
+                    check = null
+                })
             }
         }
-        val statusColor = when (state.remote) {
-            RemoteStatus.ONLINE -> Babyphone.colors.sauge
-            RemoteStatus.OFFLINE, RemoteStatus.REFUSED -> Babyphone.colors.corail
-            else -> Babyphone.colors.encreDouce
+        if (cfg.serverUrl == null) Aide(stringResource(R.string.baby_remote_disabled))
+    }
+}
+
+/** L'état de la connexion au NAS, en une ligne : vert si tout va bien, corail sinon. */
+@Composable
+private fun RemoteStatusLine(state: BabySnapshot, check: NasCheckResult?, checking: Boolean) {
+    if (state.running) {
+        when (state.remote) {
+            RemoteStatus.ONLINE -> Sceau(stringResource(R.string.baby_remote_online), icone = BabyphoneIcons.Nas)
+            RemoteStatus.CONNECTING, RemoteStatus.DISABLED -> Aide(stringResource(R.string.baby_remote_connecting))
+            RemoteStatus.OFFLINE -> Bandeau(titre = stringResource(R.string.baby_remote_offline, state.remoteDetail.orEmpty()), icone = BabyphoneIcons.Nas)
+            RemoteStatus.REFUSED -> Bandeau(titre = stringResource(R.string.baby_remote_refused, state.remoteDetail.orEmpty()), icone = BabyphoneIcons.Nas)
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(statusColor))
-            Text(
-            when (state.remote) {
-                RemoteStatus.DISABLED -> stringResource(R.string.baby_remote_disabled)
-                RemoteStatus.CONNECTING -> stringResource(R.string.baby_remote_connecting)
-                RemoteStatus.ONLINE -> stringResource(R.string.baby_remote_online)
-                RemoteStatus.OFFLINE -> stringResource(R.string.baby_remote_offline, state.remoteDetail.orEmpty())
-                RemoteStatus.REFUSED -> stringResource(R.string.baby_remote_refused, state.remoteDetail.orEmpty())
-            },
-            color = if (state.remote == RemoteStatus.REFUSED) Babyphone.colors.corail else Babyphone.colors.encreDouce,
-            style = MaterialTheme.typography.bodySmall,
-            )
-        }
+        return
+    }
+    when {
+        checking -> Aide(stringResource(R.string.baby_remote_checking))
+        check == null -> Aide(stringResource(R.string.baby_remote_unchecked))
+        check is NasCheckResult.Online -> Sceau(stringResource(R.string.baby_remote_check_ok), icone = BabyphoneIcons.Nas)
+        check is NasCheckResult.Refused -> Bandeau(titre = stringResource(R.string.baby_remote_refused, check.code), icone = BabyphoneIcons.Nas)
+        check is NasCheckResult.Unreachable -> Bandeau(titre = stringResource(R.string.baby_remote_unreachable, check.reason), icone = BabyphoneIcons.Nas)
+        else -> Bandeau(titre = stringResource(R.string.baby_remote_timeout), texte = stringResource(R.string.baby_remote_timeout_text), icone = BabyphoneIcons.Nas, ton = Ton.INFO)
     }
 }
 

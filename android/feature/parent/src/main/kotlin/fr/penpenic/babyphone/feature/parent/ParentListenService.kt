@@ -23,6 +23,7 @@ import fr.penpenic.babyphone.core.crypto.Secrets
 import fr.penpenic.babyphone.core.data.AlertFilter
 import fr.penpenic.babyphone.core.data.AppInfo
 import fr.penpenic.babyphone.core.data.BabyphoneStore
+import fr.penpenic.babyphone.core.data.DeviceNames
 import fr.penpenic.babyphone.core.data.journal.JournalKind
 import fr.penpenic.babyphone.core.data.journal.JournalStore
 import fr.penpenic.babyphone.core.data.ListenMode
@@ -435,6 +436,12 @@ class ParentListenService : LifecycleService() {
                 link.send(CommandPayload(action = CommandPayload.LEVELS, on = wanted).toMessage())
             }
         }
+        // Notre nom, à chaque connexion et à chaque changement : le téléphone bébé met sa liste à jour.
+        val names = launch {
+            store.config.map { it.deviceName }.distinctUntilChanged().collect { name ->
+                link.send(CommandPayload(action = CommandPayload.NAME, name = name).toMessage())
+            }
+        }
         startMedia()
         try {
             link.closed.first { it }
@@ -442,6 +449,7 @@ class ParentListenService : LifecycleService() {
             requests.cancel()
             incoming.cancel()
             levels.cancel()
+            names.cancel()
             gain.cancel()
             audio.setMicrophoneMuted(true)
             ParentListenState.clearLevel()
@@ -461,6 +469,14 @@ class ParentListenService : LifecycleService() {
 
     private fun onStatus(status: BabyStatus) {
         ParentListenState.update { it.copy(baby = status) }
+        // Le téléphone bébé a été renommé : l'accueil, le tableau de bord et les notifications suivent.
+        DeviceNames.clean(status.name)?.let { name ->
+            val babyId = ParentListenState.snapshot.value.babyId
+            if (name != ParentListenState.snapshot.value.babyName && babyId != null) {
+                ParentListenState.update { it.copy(babyName = name) }
+                lifecycleScope.launch { store.rename(babyId, name) }
+            }
+        }
         val battery = status.battery ?: return
         if (battery <= LOW_BATTERY && status.charging == false && !batteryWarned) {
             batteryWarned = true

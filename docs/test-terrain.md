@@ -7,11 +7,13 @@ Le protocole du jalon G1 (8 h d'écoute, latence au clap) reste valable : [phase
 ## 1. Installation et appairage
 
 - [ ] Installer le même APK sur les deux téléphones. Téléphone bébé : rôle « Téléphone bébé », autoriser micro, caméra, notifications. Téléphone parent : rôle « Téléphone parent ».
-- [ ] Bébé : « Démarrer la surveillance », puis « Appairer un parent » : un QR code s'affiche avec un compte à rebours de 2 minutes.
+- [ ] Bébé, **sans démarrer la surveillance** : « Ajouter un parent » : un QR code s'affiche avec un compte à rebours de 2 minutes. Refaire le test surveillance en cours (Réglages › Téléphones parents appairés › Ajouter un parent).
 - [ ] Parent : scanner le QR code → « Appairé avec … » en moins de 5 s.
 - [ ] Le nom du parent et une empreinte apparaissent dans « Téléphones parents appairés » côté bébé ; l'empreinte du bébé apparaît côté parent.
 - [ ] Rescanner le même QR code : refusé (usage unique).
 - [ ] Attendre l'expiration d'un nouveau QR code puis le scanner : refusé.
+- [ ] Renommer la chambre (Réglages › Chambre) pendant qu'un parent écoute : le nouveau nom s'affiche sur le parent en quelques secondes. Renommer le parent (Réglages › Ce téléphone) : le nom suit dans la liste du bébé.
+- [ ] Accès à distance, surveillance arrêtée : Réglages › Accès à distance › Enregistrer (ou scanner le QR code du NAS) → « Connecté au NAS : l'écoute à distance est prête. » ; avec une adresse fausse → « NAS injoignable » ou « Le NAS ne répond pas ».
 
 ## 2. Écoute et veille sur le Wi-Fi
 

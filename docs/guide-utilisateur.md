@@ -22,18 +22,20 @@
 
 Les deux téléphones doivent être sur le même Wi-Fi, une seule fois.
 
-1. Téléphone bébé : **Appairer un parent**. Un QR code s'affiche pendant 2 minutes.
+1. Téléphone bébé : **Ajouter un parent** (sur l'accueil tant qu'aucun parent n'est appairé, sinon dans **Réglages** › *Téléphones parents appairés*). Inutile de démarrer la surveillance. Un QR code s'affiche pendant 2 minutes.
 2. Téléphone parent : **Appairer un téléphone bébé**, puis viser le QR code.
 3. « Appairé » s'affiche des deux côtés. Recommencer pour chaque parent (un QR code par téléphone).
 
-Seuls les téléphones appairés peuvent écouter. Pour retirer un téléphone (perdu, vendu) : téléphone bébé → *Téléphones parents appairés* → **Retirer**. Il perd l'accès immédiatement.
+Seuls les téléphones appairés peuvent écouter. Pour retirer un téléphone (perdu, vendu) : téléphone bébé → **Réglages** (icône en haut à droite) → *Téléphones parents appairés* → **Retirer**. Il perd l'accès immédiatement.
+
+Les noms se règlent dans **Réglages** de chaque téléphone (*Chambre* côté bébé, *Ce téléphone* côté parent) et passent d'un téléphone à l'autre : aussitôt pendant une écoute, sinon à la suivante.
 
 ## Écouter ou veiller
 
 - **Écouter** : vous entendez la chambre en permanence, même écran éteint.
 - **Alertes seules** : le son n'arrive pas en continu ; vous êtes prévenu dès que bébé pleure, avec un bouton **Écouter** dans la notification. Beaucoup plus économe en batterie et en données mobiles.
 
-Les alertes sonnent sur le **volume alarme** : elles réveillent même téléphone en silencieux ou en vibreur. Faites un essai avant la nuit avec **Tester l'alerte** (accueil → carte *Alertes*). Si Android le demande, autorisez l'**affichage plein écran** (un pleur allume l'écran, même verrouillé) et, si vous utilisez le mode **Ne pas déranger** sans autoriser les alarmes, donnez l'accès à Babyphone.
+Les alertes sonnent sur le **volume alarme** : elles réveillent même téléphone en silencieux ou en vibreur. Faites un essai avant la nuit avec **Tester l'alerte** (**Réglages** → *Alertes*). Si Android le demande, autorisez l'**affichage plein écran** (un pleur allume l'écran, même verrouillé) et, si vous utilisez le mode **Ne pas déranger** sans autoriser les alarmes, donnez l'accès à Babyphone.
 - **Me prévenir pour** : *Bruit ou mouvement* (par défaut), *Pleurs* seulement, ou *Rien*.
 - **Calme depuis…** : le temps écoulé depuis la dernière alerte. En dessous : la luminosité de la chambre (et sa température si le téléphone bébé a ce capteur, ce qui est rare).
 - **Mode nuit** : écran noir à luminosité minimale, avec l'essentiel (calme ou alerte, niveau sonore). Touchez l'écran pour en sortir.

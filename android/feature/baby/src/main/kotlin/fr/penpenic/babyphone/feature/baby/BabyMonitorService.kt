@@ -145,6 +145,8 @@ class BabyMonitorService : LifecycleService() {
     private var lullaby: LullabyPlayer? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    /** La surveillance tourne. Sans elle, le service peut ne servir qu'à ajouter un parent (voir [startPairingOnly]). */
+    @Volatile
     private var started = false
 
     /** Parents qui parlent (clé de liaison → échéance de sécurité). */
@@ -184,6 +186,18 @@ class BabyMonitorService : LifecycleService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
+        // Ajouter un parent ne demande pas de surveiller : sans surveillance en cours, le service n'ouvre que
+        // le serveur d'appairage, sans micro ni notification, le temps que le QR code est affiché.
+        if (!started && (intent?.action == ACTION_PAIR || intent?.action == ACTION_CANCEL_PAIR)) {
+            when (intent.action) {
+                ACTION_PAIR -> lifecycleScope.launch(serial) { if (startPairingOnly()) openPairing() }
+                else -> lifecycleScope.launch(serial) {
+                    closePairing()
+                    stopSelf()
+                }
+            }
+            return START_NOT_STICKY
+        }
         if (intent?.action == ACTION_STOP || !hasPermission(Manifest.permission.RECORD_AUDIO)) {
             stopSelf()
             return START_NOT_STICKY
@@ -255,15 +269,7 @@ class BabyMonitorService : LifecycleService() {
             }
         }
 
-        val tls = PinnedTls.context(identity) { key -> knownParent(key) != null || pairingOpen() }
-        val server = LanSignalingServer(
-            scope = lifecycleScope,
-            tls = tls,
-            identify = { key -> knownParent(key)?.id ?: if (pairingOpen()) PAIRING_PREFIX + Secrets.randomId() else null },
-            onConnection = { connection -> lifecycleScope.launch(serial) { handleLink(connection) } },
-        )
-        lanPort = server.start()
-        lan = server
+        ensureLanServer()
         announce(cfg)
         BabyMonitorState.update { it.copy(running = true, address = localIpv4()?.let { ip -> "$ip:$lanPort" }) }
 
@@ -295,6 +301,35 @@ class BabyMonitorService : LifecycleService() {
         restartRemote(cfg)
         if (previous != null && (previous.parents != cfg.parents || previous.deviceName != cfg.deviceName)) syncRemoteDevices()
         broadcastStatus()
+    }
+
+    /**
+     * Serveur TLS du Wi-Fi, partagé par l'appairage et la surveillance. Les parents appairés n'y entrent que pendant
+     * la surveillance ; hors surveillance, seul un téléphone qui présente le QR code en cours peut se connecter.
+     */
+    private fun ensureLanServer() {
+        if (lan != null) return
+        val tls = PinnedTls.context(identity) { key -> (started && knownParent(key) != null) || pairingOpen() }
+        val server = LanSignalingServer(
+            scope = lifecycleScope,
+            tls = tls,
+            identify = { key -> knownParent(key)?.id?.takeIf { started } ?: if (pairingOpen()) PAIRING_PREFIX + Secrets.randomId() else null },
+            onConnection = { connection -> lifecycleScope.launch(serial) { handleLink(connection) } },
+        )
+        lanPort = server.start()
+        lan = server
+    }
+
+    /** Appairage sans surveillance : la configuration et le serveur du Wi-Fi seulement. */
+    private suspend fun startPairingOnly(): Boolean {
+        if (started) return true
+        if (config == null) {
+            store.ensureFamily()
+            config = store.current()
+        }
+        return runCatching { ensureLanServer() }.isSuccess.also { ok ->
+            if (!ok) BabyMonitorState.update { it.copy(pairingError = getString(R.string.baby_pairing_no_wifi)) }
+        }
     }
 
     private fun announce(cfg: LocalConfig) {
@@ -512,7 +547,11 @@ class BabyMonitorService : LifecycleService() {
         BabyMonitorState.update { it.copy(pairing = payload, pairedParentName = null, pairingError = null) }
         lifecycleScope.launch(serial) {
             delay(PairingPayload.VALIDITY_SECONDS * 1000)
-            if (pairing === window) closePairing()
+            if (pairing === window) {
+                closePairing()
+                // QR code expiré sans surveillance : plus rien à servir.
+                if (!started) stopSelf()
+            }
         }
     }
 
@@ -678,6 +717,12 @@ class BabyMonitorService : LifecycleService() {
             }
             CommandPayload.SENSITIVITY -> Sensitivity.entries.firstOrNull { it.name == command.level }?.let { level ->
                 lifecycleScope.launch { store.update { it.copy(sensitivity = level) } }
+            }
+            // Le parent donne son nom (à chaque connexion, et quand il le change) : la liste des parents le suit.
+            CommandPayload.NAME -> {
+                val parentId = from?.substringAfter('/') ?: return
+                if (config?.device(parentId)?.role == DeviceRole.PARENT) lifecycleScope.launch { store.rename(parentId, command.name) }
+                return
             }
         }
         broadcastStatus()
@@ -873,6 +918,7 @@ class BabyMonitorService : LifecycleService() {
             motionSensitivity = config?.motionSensitivity?.name,
             lightLux = sensors.lux?.let { Math.round(it) },
             temperatureC = sensors.temperature?.let { Math.round(it * 10) / 10.0 },
+            name = config?.deviceName,
         )
     }
 
