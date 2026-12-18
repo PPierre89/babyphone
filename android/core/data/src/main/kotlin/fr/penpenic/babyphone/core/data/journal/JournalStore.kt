@@ -24,14 +24,24 @@ class JournalStore private constructor(private val file: File) {
     private val _events = MutableStateFlow<List<JournalEvent>>(emptyList())
     val events: StateFlow<List<JournalEvent>> = _events.asStateFlow()
 
+    /** Le fichier a été lu. Gardé par [mutex]. */
+    private var loaded = false
+
     init {
-        scope.launch { mutex.withLock { _events.value = read() } }
+        scope.launch { mutex.withLock { ensureLoaded() } }
     }
 
+    /**
+     * @param at heure de l'événement, **horloge de ce téléphone** : les heures venues du téléphone bébé
+     *   peuvent être décalées et fausseraient l'ordre des événements et la durée de conservation.
+     */
     fun record(kind: JournalKind, babyId: String, detail: String? = null, at: Long = System.currentTimeMillis()) {
         scope.launch {
             mutex.withLock {
-                val limit = at - RETENTION_MS
+                // Le premier enregistrement peut passer avant la lecture du fichier : sans cette lecture,
+                // il écraserait tout le journal avec un seul événement.
+                ensureLoaded()
+                val limit = System.currentTimeMillis() - RETENTION_MS
                 val next = (_events.value + JournalEvent(at, kind, babyId, detail)).filter { it.at >= limit }.takeLast(MAX_EVENTS)
                 _events.value = next
                 write(next)
@@ -42,10 +52,17 @@ class JournalStore private constructor(private val file: File) {
     fun clear() {
         scope.launch {
             mutex.withLock {
+                loaded = true
                 _events.value = emptyList()
                 file.delete()
             }
         }
+    }
+
+    private fun ensureLoaded() {
+        if (loaded) return
+        _events.value = read()
+        loaded = true
     }
 
     private fun read(): List<JournalEvent> = runCatching {

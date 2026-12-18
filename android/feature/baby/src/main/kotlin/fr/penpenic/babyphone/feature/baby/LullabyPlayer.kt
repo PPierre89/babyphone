@@ -19,8 +19,16 @@ import kotlinx.coroutines.launch
 internal class LullabyPlayer(private val scope: CoroutineScope, private val onFinished: () -> Unit) {
     private var job: Job? = null
 
+    /**
+     * Change à chaque lecture ou arrêt : une berceuse qui se termine juste après qu'on en a lancé une autre
+     * ne doit pas annoncer la fin (la nouvelle serait affichée arrêtée et la détection reprendrait pendant le son).
+     */
+    @Volatile
+    private var generation = 0
+
     fun play(scape: Soundscape, minutes: Int, volume: Double) {
         stop()
+        val mine = generation
         val synth = SoundSynth(scape, SAMPLE_RATE).apply { this.volume = volume }
         val endAt = System.currentTimeMillis() + minutes * 60_000L
         job = scope.launch(Dispatchers.IO) {
@@ -51,12 +59,13 @@ internal class LullabyPlayer(private val scope: CoroutineScope, private val onFi
             } finally {
                 val _ = runCatching { track.stop() }
                 track.release()
-                if (finished) onFinished()
+                if (finished && generation == mine) onFinished()
             }
         }
     }
 
     fun stop() {
+        generation++
         job?.cancel()
         job = null
     }

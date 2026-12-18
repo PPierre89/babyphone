@@ -37,7 +37,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,6 +51,7 @@ import fr.penpenic.babyphone.core.data.journal.JournalStore
 import fr.penpenic.babyphone.core.data.journal.NightJournal
 import fr.penpenic.babyphone.core.data.journal.NightSummary
 import java.text.DateFormat
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
@@ -62,14 +62,19 @@ private val nightFormat = DateTimeFormatter.ofPattern("EEE d MMM", Locale.FRANCE
  * Journal de la nuit : résumé (réveils, activité, plus long calme) et chronologie des alertes, nuit par nuit.
  * Gardé 14 jours sur ce téléphone seulement ; partageable en texte (avec un pédiatre, par exemple).
  */
+/**
+ * @param live la surveillance de ce bébé tourne en ce moment (tableau de bord) : la nuit en cours compte jusqu'à
+ *   maintenant. Sinon (accueil), une écoute sans fin enregistrée s'arrête à sa dernière trace.
+ */
 @Composable
-internal fun JournalCard(babyId: String?, now: Long, modifier: Modifier = Modifier) {
+internal fun JournalCard(babyId: String?, now: Long, modifier: Modifier = Modifier, live: Boolean = false) {
     val context = LocalContext.current
     val store = remember { JournalStore.get(context) }
     val all by store.events.collectAsStateWithLifecycle()
-    val events = if (babyId == null) all else all.filter { it.babyId == babyId }
-    val nights = remember(events, now / 60_000) { NightJournal.nights(events, now) }
-    var selected by remember { mutableIntStateOf(0) }
+    val events = remember(all, babyId) { if (babyId == null) all else all.filter { it.babyId == babyId } }
+    val nights = remember(events, now / 60_000, live) { NightJournal.nights(events, now, live = live) }
+    // La nuit choisie est retenue par sa date, pas par sa position : à midi, une nouvelle nuit s'ajoute en tête.
+    var selected by remember(babyId) { mutableStateOf<LocalDate?>(null) }
     var showAll by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
 
@@ -78,11 +83,12 @@ internal fun JournalCard(babyId: String?, now: Long, modifier: Modifier = Modifi
             Aide(stringResource(R.string.journal_empty))
             return@Carte
         }
-        val index = selected.coerceIn(0, nights.lastIndex)
+        val index = nights.indexOfFirst { it.night == selected }.coerceAtLeast(0)
         if (nights.size > 1) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 nights.take(7).forEachIndexed { i, n ->
-                    Puce(nightLabel(n), i == index, onClick = { selected = i; showAll = false })
+                    // La première puce suit toujours la nuit en cours.
+                    Puce(nightLabel(n), i == index, onClick = { selected = if (i == 0) null else n.night; showAll = false })
                 }
             }
         } else {
@@ -114,7 +120,7 @@ internal fun JournalCard(babyId: String?, now: Long, modifier: Modifier = Modifi
             onDismissRequest = { confirmClear = false },
             title = { Text(stringResource(R.string.journal_clear)) },
             text = { Text(stringResource(R.string.journal_clear_confirm)) },
-            confirmButton = { TextButton(onClick = { store.clear(); confirmClear = false; selected = 0 }) { Text(stringResource(R.string.journal_clear)) } },
+            confirmButton = { TextButton(onClick = { store.clear(); confirmClear = false; selected = null }) { Text(stringResource(R.string.journal_clear)) } },
             dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.parent_cancel)) } },
         )
     }

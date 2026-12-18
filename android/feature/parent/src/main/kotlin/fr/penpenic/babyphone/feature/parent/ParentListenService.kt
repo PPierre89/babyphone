@@ -57,6 +57,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -102,23 +104,33 @@ class ParentListenService : LifecycleService() {
     private var remoteKey: Pair<String, String>? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
-    private var lastAlertAt = 0L
+
+    /** Alertes déjà signalées : seulement sur le fil [serial]. */
+    private val alerts = AlertDeduplicator()
     private var batteryWarned = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
+        // « Écouter » d'une notification. Une demande redélivrée par le système après l'arrêt du processus
+        // relance la surveillance, sans ouvrir le son de lui-même.
+        val listenNow = intent?.action == ACTION_LISTEN_NOW && (flags and START_FLAG_REDELIVERY) == 0
         when (intent?.action) {
             ACTION_STOP -> {
                 stopSelf()
                 return START_NOT_STICKY
             }
-            ACTION_LISTEN_NOW -> {
-                ParentListenState.request(ParentRequest.ListenNow(true))
-                if (loop?.isActive == true) return START_REDELIVER_INTENT
+            ACTION_LISTEN_NOW -> if (loop?.isActive == true) {
+                if (listenNow) ParentListenState.request(ParentRequest.ListenNow(true))
+                return START_REDELIVER_INTENT
             }
         }
-        val babyId = intent?.getStringExtra(EXTRA_BABY) ?: ParentListenState.snapshot.value.babyId
-        val mode = intent?.getStringExtra(EXTRA_MODE)?.let { m -> ListenMode.entries.firstOrNull { it.name == m } } ?: ListenMode.CONTINUOUS
+        // La demande « Écouter » porte aussi le bébé et le mode : redélivrée seule après l'arrêt du processus,
+        // elle suffit à reprendre la même surveillance (avant, le service s'arrêtait sans prévenir).
+        val current = ParentListenState.snapshot.value
+        val babyId = intent?.getStringExtra(EXTRA_BABY) ?: current.babyId
+        val mode = intent?.getStringExtra(EXTRA_MODE)?.let { m -> ListenMode.entries.firstOrNull { it.name == m } }
+            ?: current.mode.takeIf { current.babyId != null }
+            ?: ListenMode.CONTINUOUS
         if (babyId == null) {
             stopSelf()
             return START_NOT_STICKY
@@ -127,7 +139,7 @@ class ParentListenService : LifecycleService() {
         acquireLocks()
         loop?.cancel()
         ParentListenState.update {
-            ListenSnapshot(status = ListenStatus.CONNECTING, babyId = babyId, mode = mode, startedAtMillis = System.currentTimeMillis())
+            ListenSnapshot(status = ListenStatus.CONNECTING, babyId = babyId, mode = mode, startedAtMillis = System.currentTimeMillis(), listenNow = listenNow)
         }
         loop = lifecycleScope.launch(serial) {
             val baby = store.current().device(babyId)
@@ -275,6 +287,9 @@ class ParentListenService : LifecycleService() {
         var listenNow = ParentListenState.snapshot.value.listenNow
         var wantVideo = ParentListenState.snapshot.value.videoRequested
 
+        /** Sessions abandonnées par le bébé d'affilée : la relance s'espace si le problème persiste. */
+        var babyHangups = 0
+
         fun wantMedia() = mode == ListenMode.CONTINUOUS || listenNow || wantVideo
 
         fun stopMedia() {
@@ -293,18 +308,39 @@ class ParentListenService : LifecycleService() {
             val media = MediaPeerSession(audio, ice, link::send)
             media.setPlaybackGain(store.current().listenGain)
             session = media
+
+            // Relance dans la portée de la liaison : celle de la session va être annulée.
+            fun restart(afterMs: Long) = linkScope.launch {
+                delay(afterMs)
+                if (session === media) startMedia()
+            }
+
             sessionJobs = listOf(
                 launch {
                     media.state.collect { state ->
                         when (state) {
-                            SessionState.CONNECTED -> ParentListenState.update { it.copy(status = ListenStatus.LISTENING) }
-                            // Relance dans la portée de la liaison : celle de la session va être annulée.
-                            SessionState.FAILED -> linkScope.launch {
-                                delay(1_000)
-                                if (session === media) startMedia()
+                            SessionState.CONNECTED -> {
+                                babyHangups = 0
+                                ParentListenState.update { it.copy(status = ListenStatus.LISTENING) }
                             }
+                            // Le son ne passe plus : le halo le dit, « Parler » disparaît (ce qui referme le micro).
+                            SessionState.INTERRUPTED -> ParentListenState.update { it.copy(status = ListenStatus.WATCHING) }
+                            SessionState.FAILED -> restart(1_000)
                             else -> Unit
                         }
+                    }
+                },
+                // Chien de garde : une session qui ne s'établit pas (offre restée sans réponse) ou qui reste
+                // interrompue est relancée, au lieu de rester indéfiniment sans le son.
+                launch {
+                    media.state.collectLatest { state ->
+                        val limit = when (state) {
+                            SessionState.CONNECTING -> CONNECT_TIMEOUT_MS
+                            SessionState.INTERRUPTED -> INTERRUPTED_TIMEOUT_MS
+                            else -> return@collectLatest
+                        }
+                        delay(limit)
+                        restart(0)
                     }
                 },
                 launch { media.remoteVideo.collect { track -> ParentListenState.update { it.copy(video = track) } } },
@@ -322,8 +358,11 @@ class ParentListenService : LifecycleService() {
             )
             try {
                 media.startAsListener(video = wantVideo, talkback = true)
-            } catch (e: IllegalStateException) {
-                stopMedia()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Offre impossible : on réessaie plutôt que de rester sans le son jusqu'à la prochaine coupure.
+                restart(MEDIA_RETRY_MS)
             }
         }
 
@@ -358,12 +397,23 @@ class ParentListenService : LifecycleService() {
         val incoming = launch {
             link.incoming.collect { message ->
                 when (message.type) {
+                    // Une réponse malformée ne doit pas faire tomber le service : on renégocie.
                     SignalingMessage.ANSWER -> try {
                         session?.applyAnswer(message.payloadObject())
-                    } catch (e: IllegalStateException) {
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
                         startMedia()
                     }
                     SignalingMessage.ICE -> session?.addRemoteCandidate(message.payloadObject())
+                    // Le téléphone bébé a abandonné la session (réponse impossible, micro indisponible) : on en relance une.
+                    SignalingMessage.HANGUP -> session?.let { ended ->
+                        val wait = minOf(MAX_HANGUP_RETRY_MS, 1_000L shl minOf(babyHangups++, 5))
+                        linkScope.launch {
+                            delay(wait)
+                            if (session === ended) startMedia()
+                        }
+                    }
                     SignalingMessage.STATUS -> message.decodePayload(BabyStatus.serializer())?.let(::onStatus)
                     SignalingMessage.ALERT -> message.decodePayload(AlertPayload.serializer())?.let { onAlert(it) }
                     SignalingMessage.LEVEL -> message.decodePayload(LevelPayload.serializer())?.let { ParentListenState.onLevel(it) }
@@ -416,15 +466,17 @@ class ParentListenService : LifecycleService() {
 
     private suspend fun onAlert(alert: AlertPayload) {
         // La même alerte peut arriver par le Wi-Fi et par le NAS : on ne la signale qu'une fois.
-        if (alert.at <= lastAlertAt) return
-        lastAlertAt = alert.at
-        ParentListenState.update { it.copy(lastAlert = alert) }
+        if (!alerts.isNew(alert)) return
+        // L'heure d'émission vient de l'horloge du téléphone bébé, qui peut être décalée : le halo, la notification
+        // et le journal utilisent l'heure de réception, sur l'horloge de ce téléphone.
+        val receivedAt = System.currentTimeMillis()
+        ParentListenState.update { it.copy(lastAlert = alert.copy(at = receivedAt)) }
         val kind = when (alert.kind) {
             AlertPayload.KIND_CRY -> JournalKind.CRY
             AlertPayload.KIND_MOTION -> JournalKind.MOTION
             else -> JournalKind.NOISE
         }
-        journalBaby?.let { journal.record(kind, it, at = alert.at) }
+        journalBaby?.let { journal.record(kind, it, at = receivedAt) }
         val filter = store.current().alertFilter
         val cry = alert.kind == AlertPayload.KIND_CRY
         val notify = when (filter) {
@@ -434,7 +486,7 @@ class ParentListenService : LifecycleService() {
         }
         if (!notify) return
         val name = ParentListenState.snapshot.value.babyName.orEmpty()
-        val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(alert.at))
+        val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(receivedAt))
         notify(
             ALERT_NOTIFICATION_ID,
             getString(
@@ -460,10 +512,14 @@ class ParentListenService : LifecycleService() {
     )
 
     private fun notify(id: Int, title: String, text: String, listenAction: Boolean, urgent: Boolean = false) {
+        val current = ParentListenState.snapshot.value
         val listen = if (listenAction) {
             getString(R.string.parent_listen_now) to PendingIntent.getService(
                 this, 1,
-                Intent(this, ParentListenService::class.java).setAction(ACTION_LISTEN_NOW),
+                Intent(this, ParentListenService::class.java)
+                    .setAction(ACTION_LISTEN_NOW)
+                    .putExtra(EXTRA_BABY, current.babyId)
+                    .putExtra(EXTRA_MODE, current.mode.name),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
         } else {
@@ -521,6 +577,12 @@ class ParentListenService : LifecycleService() {
         private const val ALERT_NOTIFICATION_ID = 4
         private const val BATTERY_NOTIFICATION_ID = 5
         private const val STATS_INTERVAL_MS = 2_000L
+
+        /** Une session audio doit s'établir en 20 s ; interrompue plus de 15 s, elle est relancée. */
+        private const val CONNECT_TIMEOUT_MS = 20_000L
+        private const val INTERRUPTED_TIMEOUT_MS = 15_000L
+        private const val MEDIA_RETRY_MS = 2_000L
+        private const val MAX_HANGUP_RETRY_MS = 30_000L
         private const val UNREACHABLE_AFTER_MS = 30_000L
         private const val MDNS_WAIT_MS = 2_500L
         private const val REMOTE_WAIT_MS = 6_000L

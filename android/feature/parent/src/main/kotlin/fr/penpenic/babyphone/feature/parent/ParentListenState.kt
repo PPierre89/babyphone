@@ -50,6 +50,10 @@ data class ListenSnapshot(
     /** Le son passe par le relais TURN du NAS. */
     val relayed: Boolean = false,
     val baby: BabyStatus? = null,
+    /**
+     * Dernière alerte reçue. Son `at` est l'heure de **réception sur ce téléphone** : l'horloge du téléphone bébé
+     * peut être décalée, et le halo comme le journal la comparent à l'horloge d'ici.
+     */
     val lastAlert: AlertPayload? = null,
 )
 
@@ -82,7 +86,17 @@ object ParentListenState {
     private val _levelsWanted = MutableStateFlow(false)
     val levelsWanted: StateFlow<Boolean> = _levelsWanted.asStateFlow()
 
+    /**
+     * Les souhaits durables (écouter maintenant, vidéo) sont inscrits tout de suite dans l'état : une demande faite
+     * pendant une reconnexion, quand personne n'écoute le flux de demandes, s'applique à la liaison suivante
+     * au lieu d'être perdue.
+     */
     fun request(request: ParentRequest) {
+        when (request) {
+            is ParentRequest.ListenNow -> update { it.copy(listenNow = request.on) }
+            is ParentRequest.Video -> update { it.copy(videoRequested = request.on) }
+            else -> Unit
+        }
         _requests.tryEmit(request)
     }
 
