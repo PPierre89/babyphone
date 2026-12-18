@@ -47,6 +47,16 @@ class BabyphoneStore private constructor(private val context: Context) {
         cfg.copy(paired = cfg.paired.filterNot { it.id == device.id } + device)
     }
 
+    /**
+     * Nom d'un appareil appairé, tel qu'il se nomme lui-même (il l'envoie à chaque connexion).
+     * Rien ne change si l'appareil est inconnu, le nom vide ou identique.
+     */
+    suspend fun rename(deviceId: String, name: String?) {
+        val clean = DeviceNames.clean(name) ?: return
+        if (current().device(deviceId)?.name == clean) return
+        update { cfg -> cfg.copy(paired = cfg.paired.map { if (it.id == deviceId) it.copy(name = clean) else it }) }
+    }
+
     /** Oublie un appareil : il ne pourra plus se connecter, sa clé de lien est détruite. */
     suspend fun forget(deviceId: String) {
         update { cfg -> cfg.copy(paired = cfg.paired.filterNot { it.id == deviceId }) }

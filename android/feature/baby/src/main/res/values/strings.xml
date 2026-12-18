@@ -32,8 +32,8 @@
     <string name="baby_camera_on">Caméra allumée à la demande d\'un parent</string>
     <string name="baby_detection_paused">Détection en pause pendant la berceuse</string>
 
-    <string name="baby_pair_button">Appairer un parent</string>
-    <string name="baby_pair_title">Appairer un téléphone parent</string>
+    <string name="baby_pair_button">Ajouter un parent</string>
+    <string name="baby_pair_title">Ajouter un téléphone parent</string>
     <string name="baby_pair_scan">Sur le téléphone parent, choisissez « Appairer » et scannez ce code. Les deux téléphones doivent être sur le même Wi-Fi.</string>
     <string name="baby_pair_expires">Valable encore %1$d s, pour un seul téléphone.</string>
     <string name="baby_pair_done">%1$s est appairé. Il peut maintenant écouter et recevoir les alertes.</string>
@@ -54,6 +54,20 @@
     <string name="baby_play">Lancer</string>
 
     <string name="baby_settings">Réglages</string>
+    <string name="baby_back">Retour</string>
+    <string name="baby_section_room">Chambre</string>
+    <string name="baby_section_detection">Détection</string>
+    <string name="baby_section_app">Application</string>
+    <string name="baby_name_hint">Ce nom s\'affiche sur les téléphones parents.</string>
+    <string name="baby_name_saved">Nom enregistré. Les téléphones parents à l\'écoute le voient aussitôt, les autres à leur prochaine connexion.</string>
+    <string name="baby_pair_anytime">Possible à tout moment, même sans surveillance. Les deux téléphones doivent être sur le même Wi-Fi.</string>
+    <string name="baby_remote_check">Vérifier la connexion</string>
+    <string name="baby_remote_checking">Vérification de la connexion au NAS…</string>
+    <string name="baby_remote_unchecked">Connexion au NAS pas encore vérifiée.</string>
+    <string name="baby_remote_check_ok">Connecté au NAS : l\'écoute à distance est prête.</string>
+    <string name="baby_remote_unreachable">NAS injoignable (%1$s). Vérifiez l\'adresse, et que le NAS est allumé et joignable depuis Internet.</string>
+    <string name="baby_remote_timeout">Le NAS ne répond pas</string>
+    <string name="baby_remote_timeout_text">Aucune réponse en 20 secondes. Vérifiez l\'adresse et la redirection du port vers le NAS.</string>
     <string name="baby_name">Nom de la chambre</string>
     <string name="baby_save">Enregistrer</string>
     <string name="baby_sensitivity">Sensibilité de la détection</string>
@@ -62,7 +76,7 @@
     <string name="baby_sensitivity_high">Élevée</string>
     <string name="baby_front_camera">Utiliser la caméra avant</string>
     <string name="baby_parents">Téléphones parents appairés</string>
-    <string name="baby_no_parent">Aucun pour l\'instant : touchez « Appairer un parent ».</string>
+    <string name="baby_no_parent">Aucun pour l\'instant.</string>
     <string name="baby_forget">Retirer</string>
 
     <string name="baby_remote">Accès à distance (NAS)</string>
@@ -93,9 +107,9 @@
     <string name="baby_no_parent_title">Aucun téléphone parent appairé</string>
     <string name="baby_no_parent_text">Personne ne sera prévenu tant qu\'un téléphone parent n\'est pas appairé.</string>
     <string name="baby_first_title">Pour commencer</string>
-    <string name="baby_first_step1">Démarrez la surveillance sur ce téléphone.</string>
-    <string name="baby_first_step2">Touchez « Appairer un parent », puis visez le QR code avec le téléphone parent.</string>
-    <string name="baby_first_step3">Posez ce téléphone à un mètre du lit, branché, micro vers l\'enfant.</string>
+    <string name="baby_first_step1">Touchez « Ajouter un parent », puis visez le QR code avec le téléphone parent (même Wi-Fi).</string>
+    <string name="baby_first_step2">Posez ce téléphone à un mètre du lit, branché, micro vers l\'enfant.</string>
+    <string name="baby_first_step3">Démarrez la surveillance.</string>
     <string name="baby_stop_title">Arrêter la surveillance ?</string>
     <string name="baby_stop_text">Les téléphones parents ne recevront plus aucune alerte. Ils seront prévenus de la coupure.</string>
     <string name="baby_stop_confirm">Arrêter</string>

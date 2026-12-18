@@ -31,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,7 +49,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import fr.penpenic.babyphone.core.data.AppInfo
 import fr.penpenic.babyphone.core.data.BabyphoneStore
 import fr.penpenic.babyphone.core.data.BackgroundAccess
 import fr.penpenic.babyphone.core.detection.SoundKind
@@ -89,6 +89,7 @@ fun BabyScreen(onChangeRole: () -> Unit, modifier: Modifier = Modifier) {
     var micDenied by remember { mutableStateOf(false) }
     var unrestricted by remember { mutableStateOf(true) }
     var confirmStop by remember { mutableStateOf(false) }
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
 
     LifecycleResumeEffect(Unit) {
         BabyMonitorState.setScreenVisible(true)
@@ -139,12 +140,14 @@ fun BabyScreen(onChangeRole: () -> Unit, modifier: Modifier = Modifier) {
             }
         },
     ) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        if (settingsOpen) {
+            BabySettingsPage(state, onBack = { settingsOpen = false }, onChangeRole = onChangeRole)
+        } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             val roomName = config?.deviceName?.ifBlank { null }
             EnTete(
                 titre = roomName ?: stringResource(R.string.baby_title),
                 surtitre = if (roomName != null) stringResource(R.string.baby_title) else null,
-                actions = { BoutonIcone(BabyphoneIcons.Echanger, stringResource(R.string.baby_change_role), onChangeRole) },
+                actions = { BoutonIcone(BabyphoneIcons.Reglages, stringResource(R.string.baby_settings), { settingsOpen = true }) },
             )
             Column(
                 Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 32.dp),
@@ -171,22 +174,21 @@ fun BabyScreen(onChangeRole: () -> Unit, modifier: Modifier = Modifier) {
                             onAction = { BackgroundAccess.request(context) },
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        val pair = { BabyMonitorService.startPairing(context) }
-                        // Tant qu'aucun parent n'est appairé, c'est l'action à faire : elle passe en bouton principal.
-                        if (noParent) {
-                            BoutonPrincipal(stringResource(R.string.baby_pair_button), pair, Modifier.weight(1f), icone = BabyphoneIcons.Appairer)
-                        } else {
-                            BoutonTonal(stringResource(R.string.baby_pair_button), pair, Modifier.weight(1f), icone = BabyphoneIcons.Appairer)
-                        }
-                        BoutonDanger(stringResource(R.string.baby_stop), { confirmStop = true }, icone = BabyphoneIcons.Arret)
+                    // Tant qu'aucun parent n'est appairé, c'est l'action à faire. Sinon, l'ajout passe dans les Réglages.
+                    if (noParent) {
+                        BoutonPrincipal(stringResource(R.string.baby_pair_button), { BabyMonitorService.startPairing(context) }, Modifier.fillMaxWidth(), icone = BabyphoneIcons.Appairer)
                     }
+                    BoutonDanger(stringResource(R.string.baby_stop), { confirmStop = true }, Modifier.fillMaxWidth(), icone = BabyphoneIcons.Arret)
                     Aide(stringResource(R.string.baby_screen_on_hint))
                     NightLightControls(state)
                     LullabyControls(state)
                 } else {
                     IdleHero()
-                    if (noParent) FirstSteps()
+                    if (noParent) {
+                        FirstSteps()
+                        // Ajouter un parent ne demande pas de démarrer la surveillance.
+                        BoutonTonal(stringResource(R.string.baby_pair_button), { BabyMonitorService.startPairing(context) }, Modifier.fillMaxWidth(), icone = BabyphoneIcons.Appairer)
+                    }
                     BoutonPrincipal(
                         stringResource(R.string.baby_start),
                         onClick = { launcher.launch(permissions) },
@@ -195,8 +197,6 @@ fun BabyScreen(onChangeRole: () -> Unit, modifier: Modifier = Modifier) {
                     )
                     if (micDenied) Bandeau(titre = stringResource(R.string.baby_mic_denied), icone = BabyphoneIcons.Micro)
                 }
-                BabySettings(state)
-                AppInfo.version(context)?.let { Aide(stringResource(R.string.baby_version, it), Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
             }
         }
 

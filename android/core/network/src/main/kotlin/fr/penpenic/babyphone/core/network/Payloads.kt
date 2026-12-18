@@ -27,6 +27,8 @@ data class BabyStatus(
     val lightLux: Int? = null,
     /** Température de la pièce (°C), seulement si le téléphone a un vrai capteur de température ambiante. */
     val temperatureC: Double? = null,
+    /** Nom du téléphone bébé (« Chambre de Léa ») : un renommage s'affiche aussitôt chez les parents. */
+    val name: String? = null,
 )
 
 /**
@@ -56,6 +58,7 @@ data class CommandPayload(
     val color: String? = null,
     val brightness: Double? = null,
     val level: String? = null,
+    val name: String? = null,
 ) {
     companion object {
         const val LULLABY = "lullaby"
@@ -70,6 +73,9 @@ data class CommandPayload(
 
         /** Détection de mouvement : `on`, et `level` = sensibilité (LOW, MEDIUM, HIGH). */
         const val MOTION = "motion"
+
+        /** Le parent donne son nom (`name`) à chaque connexion et quand il le change. */
+        const val NAME = "name"
     }
 }
 

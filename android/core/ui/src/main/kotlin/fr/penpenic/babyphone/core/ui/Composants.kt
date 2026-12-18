@@ -70,6 +70,21 @@ fun EnTete(titre: String, modifier: Modifier = Modifier, surtitre: String? = nul
     }
 }
 
+/** En-tête d'une page secondaire (Réglages) : le retour à gauche, puis le titre. */
+@Composable
+fun EnTetePage(titre: String, retour: String, onRetour: () -> Unit, modifier: Modifier = Modifier, surtitre: String? = null) {
+    Row(
+        modifier.fillMaxWidth().padding(start = 4.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BoutonIcone(BabyphoneIcons.Retour, retour, onRetour, teinte = Babyphone.colors.encre)
+        Column(Modifier.weight(1f).padding(start = 4.dp)) {
+            surtitre?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Babyphone.colors.encreDouce) }
+            Text(titre, style = MaterialTheme.typography.headlineLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
 /** Bouton-icône de 48 dp, encre-douce par défaut. */
 @Composable
 fun BoutonIcone(icone: ImageVector, description: String, onClick: () -> Unit, modifier: Modifier = Modifier, teinte: Color = Babyphone.colors.encreDouce) {

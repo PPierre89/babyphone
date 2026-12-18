@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,20 +29,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import fr.penpenic.babyphone.core.crypto.Secrets
-import fr.penpenic.babyphone.core.crypto.SignatureVerifier
-import fr.penpenic.babyphone.core.data.AlertFilter
-import fr.penpenic.babyphone.core.data.AppInfo
 import fr.penpenic.babyphone.core.data.BabyphoneStore
 import fr.penpenic.babyphone.core.data.ListenMode
 import fr.penpenic.babyphone.core.data.LocalConfig
 import fr.penpenic.babyphone.core.data.PairedDevice
-import fr.penpenic.babyphone.core.data.ThemeMode
 import fr.penpenic.babyphone.core.ui.Aide
 import fr.penpenic.babyphone.core.ui.BabyphoneIcons
 import fr.penpenic.babyphone.core.ui.BabyphoneMark
@@ -53,12 +46,9 @@ import fr.penpenic.babyphone.core.ui.BoutonIcone
 import fr.penpenic.babyphone.core.ui.BoutonPrincipal
 import fr.penpenic.babyphone.core.ui.BoutonTonal
 import fr.penpenic.babyphone.core.ui.Carte
-import fr.penpenic.babyphone.core.ui.Confirmation
-import fr.penpenic.babyphone.core.ui.Empreinte
 import fr.penpenic.babyphone.core.ui.EnTete
 import fr.penpenic.babyphone.core.ui.Puces
 import fr.penpenic.babyphone.core.ui.Sceau
-import fr.penpenic.babyphone.core.ui.Separateur
 import fr.penpenic.babyphone.core.ui.Ton
 import fr.penpenic.babyphone.core.ui.theme.Babyphone
 import fr.penpenic.babyphone.feature.pairing.PairingPayload
@@ -74,31 +64,33 @@ fun ParentScreen(onChangeRole: () -> Unit, modifier: Modifier = Modifier) {
     val store = remember { BabyphoneStore.get(context) }
     val config by store.config.collectAsStateWithLifecycle(initialValue = null)
     var pairing by rememberSaveable { mutableStateOf(false) }
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
 
     Column(modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         val cfg = config ?: return@Column
         when {
             snapshot.status != ListenStatus.IDLE -> ListeningDashboard(snapshot, onChangeRole)
             pairing || cfg.babies.isEmpty() -> PairingFlow(onDone = { pairing = false }, canCancel = cfg.babies.isNotEmpty(), onChangeRole = onChangeRole)
-            else -> Home(cfg, onPair = { pairing = true }, onChangeRole = onChangeRole)
+            settingsOpen -> ParentSettingsPage(cfg, onBack = { settingsOpen = false }, onPair = { pairing = true }, onChangeRole = onChangeRole)
+            else -> Home(cfg, onPair = { pairing = true }, onOpenSettings = { settingsOpen = true })
         }
     }
 }
 
-/** En-tête de l'accueil : le signe et le logotype. */
+/** En-tête de l'accueil : le signe, le logotype et l'accès aux réglages. */
 @Composable
-private fun Logotype(onChangeRole: () -> Unit) {
+private fun Logotype(onOpenSettings: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             BabyphoneMark(size = 30.dp)
             Text(stringResource(R.string.parent_wordmark), style = MaterialTheme.typography.headlineSmall)
         }
-        BoutonIcone(BabyphoneIcons.Echanger, stringResource(R.string.parent_change_role), onChangeRole)
+        BoutonIcone(BabyphoneIcons.Reglages, stringResource(R.string.parent_settings), onOpenSettings)
     }
 }
 
 @Composable
-private fun Home(cfg: LocalConfig, onPair: () -> Unit, onChangeRole: () -> Unit) {
+private fun Home(cfg: LocalConfig, onPair: () -> Unit, onOpenSettings: () -> Unit) {
     val context = LocalContext.current
     val store = remember { BabyphoneStore.get(context) }
     val scope = rememberCoroutineScope()
@@ -114,8 +106,10 @@ private fun Home(cfg: LocalConfig, onPair: () -> Unit, onChangeRole: () -> Unit)
         else ParentListenService.start(context, baby.id, mode)
     }
 
-    Logotype(onChangeRole)
+    Logotype(onOpenSettings)
     Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        // Les réglages des alertes sont dans Réglages, mais ce qui les empêche de réveiller reste visible ici.
+        AlertBlockers()
         cfg.babies.forEach { baby ->
             Carte {
                 Text(baby.name, style = MaterialTheme.typography.titleLarge)
@@ -150,85 +144,25 @@ private fun Home(cfg: LocalConfig, onPair: () -> Unit, onChangeRole: () -> Unit)
         }
         JournalCard(babyId = journalBaby, now = System.currentTimeMillis())
 
-        AlertSettings()
+    }
+}
 
-        Carte(titre = stringResource(R.string.parent_settings), icone = BabyphoneIcons.Reglages) {
-            Text(stringResource(R.string.parent_alerts_for), style = MaterialTheme.typography.titleSmall)
-            Puces(
-                AlertFilter.entries.map { filter ->
-                    filter to stringResource(
-                        when (filter) {
-                            AlertFilter.CRY_ONLY -> R.string.parent_filter_cry
-                            AlertFilter.ANY_NOISE -> R.string.parent_filter_noise
-                            AlertFilter.NONE -> R.string.parent_filter_none
-                        },
-                    )
-                },
-                cfg.alertFilter,
-                { filter -> scope.launch { store.update { it.copy(alertFilter = filter) } } },
-            )
-            Separateur()
-            Text(stringResource(R.string.parent_gain), style = MaterialTheme.typography.titleSmall)
-            Puces(
-                listOf(1.0 to stringResource(R.string.parent_gain_normal), 2.0 to stringResource(R.string.parent_gain_x2), 4.0 to stringResource(R.string.parent_gain_x4)),
-                cfg.listenGain,
-                { gain -> scope.launch { store.update { it.copy(listenGain = gain) } } },
-            )
-            Aide(stringResource(R.string.parent_gain_hint))
-            Separateur()
-            Text(stringResource(R.string.parent_theme), style = MaterialTheme.typography.titleSmall)
-            Puces(
-                listOf(
-                    ThemeMode.AUTO to stringResource(R.string.parent_theme_auto),
-                    ThemeMode.NIGHT to stringResource(R.string.parent_theme_night),
-                    ThemeMode.SYSTEM to stringResource(R.string.parent_theme_system),
-                ),
-                cfg.themeMode,
-                { mode -> scope.launch { store.update { it.copy(themeMode = mode) } } },
-            )
-            Aide(stringResource(R.string.parent_theme_hint))
-            Separateur()
-            var name by remember(cfg.deviceName) { mutableStateOf(cfg.deviceName) }
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it.take(40) },
-                label = { Text(stringResource(R.string.parent_my_name)) },
-                singleLine = true,
-                shape = MaterialTheme.shapes.small,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (name.isNotBlank() && name != cfg.deviceName) {
-                BoutonDiscret(stringResource(R.string.parent_save), onClick = { scope.launch { store.update { it.copy(deviceName = name.trim()) } } })
-            }
-        }
-
-        var forgetting by remember { mutableStateOf<PairedDevice?>(null) }
-        forgetting?.let { baby ->
-            Confirmation(
-                titre = stringResource(R.string.parent_forget_title, baby.name),
-                texte = stringResource(R.string.parent_forget_text),
-                action = stringResource(R.string.parent_forget),
-                annuler = stringResource(R.string.parent_cancel),
-                onConfirmer = {
-                    forgetting = null
-                    scope.launch { store.forget(baby.id) }
-                },
-                onAnnuler = { forgetting = null },
-            )
-        }
-        Carte(titre = stringResource(R.string.parent_paired_babies), icone = BabyphoneIcons.Telephone) {
-            cfg.babies.forEachIndexed { i, baby ->
-                if (i > 0) Separateur()
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(baby.name, style = MaterialTheme.typography.titleSmall)
-                        Secrets.unb64(baby.publicKey)?.let(SignatureVerifier::fingerprint)?.let { Empreinte(it) }
-                    }
-                    BoutonDiscret(stringResource(R.string.parent_forget), onClick = { forgetting = baby }, couleur = Babyphone.colors.corail)
-                }
-            }
-        }
-        AppInfo.version(context)?.let { Aide(stringResource(R.string.parent_version, it), Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
+/** Sur l'accueil : seulement si une autorisation manque pour que les alertes réveillent (affichage plein écran). */
+@Composable
+private fun AlertBlockers() {
+    val context = LocalContext.current
+    var fullScreen by remember { mutableStateOf(true) }
+    LifecycleResumeEffect(Unit) {
+        fullScreen = ParentAlerts.fullScreenAllowed(context)
+        onPauseOrDispose { }
+    }
+    if (!fullScreen) {
+        Bandeau(
+            titre = stringResource(R.string.parent_full_screen_title),
+            texte = stringResource(R.string.parent_full_screen_text),
+            action = stringResource(R.string.parent_allow),
+            onAction = { val _ = runCatching { context.startActivity(ParentAlerts.fullScreenSettings(context)) } },
+        )
     }
 }
 
@@ -237,7 +171,7 @@ private fun Home(cfg: LocalConfig, onPair: () -> Unit, onChangeRole: () -> Unit)
  * de réveiller (affichage plein écran, mode Ne pas déranger). Revérifiées à chaque retour sur l'écran.
  */
 @Composable
-private fun AlertSettings() {
+internal fun AlertSettings() {
     val context = LocalContext.current
     var fullScreen by remember { mutableStateOf(true) }
     var dnd by remember { mutableStateOf(true) }
