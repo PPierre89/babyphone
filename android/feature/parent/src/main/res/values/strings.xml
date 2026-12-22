@@ -8,6 +8,8 @@
     <string name="parent_baby_remote">Maison ou à distance via votre NAS · chiffré</string>
     <string name="parent_pair_another">Appairer un téléphone bébé</string>
     <string name="parent_stop">Arrêter</string>
+    <string name="parent_stop_title">Arrêter l\'écoute ?</string>
+    <string name="parent_stop_text">Ce téléphone ne vous préviendra plus si bébé pleure. Le téléphone bébé continue de surveiller la chambre.</string>
     <string name="parent_settings">Réglages</string>
     <string name="parent_back">Retour</string>
     <string name="parent_section_listening">Écoute</string>
@@ -25,7 +27,7 @@
     <string name="parent_forget">Oublier</string>
 
     <string name="parent_pair_title">Appairage</string>
-    <string name="parent_pair_help">Sur le téléphone bébé, touchez « Appairer un parent », puis visez le QR code. Les deux téléphones doivent être sur le même Wi-Fi.</string>
+    <string name="parent_pair_help">Sur le téléphone bébé, touchez « Ajouter un parent », puis visez le QR code. Les deux téléphones doivent être sur le même Wi-Fi.</string>
     <string name="parent_pair_working">Appairage en cours…</string>
     <string name="parent_pair_done">Appairé avec %1$s.</string>
     <string name="parent_continue">Continuer</string>
@@ -81,7 +83,9 @@
     <string name="parent_channel_name">Écoute du téléphone bébé</string>
     <string name="parent_notification_title">Écoute en cours</string>
     <string name="parent_notification_watch">Babyphone : alertes seules</string>
-    <string name="parent_notification_text">Vous serez prévenu si bébé pleure.</string>
+    <string name="parent_notification_cry">Vous serez prévenu si bébé pleure.</string>
+    <string name="parent_notification_noise">Vous serez prévenu des pleurs, des bruits et des mouvements.</string>
+    <string name="parent_notification_none">Alertes coupées : seule une perte de liaison vous préviendra.</string>
     <string name="parent_alert_channel">Alertes du babyphone</string>
     <string name="parent_alert_cry">Pleurs · %1$s</string>
     <string name="parent_alert_motion">Mouvement · %1$s</string>
@@ -129,6 +133,7 @@
     <string name="journal_share">Partager</string>
     <string name="journal_share_title">Babyphone · nuit du %1$s</string>
     <string name="journal_clear">Effacer le journal</string>
+    <string name="journal_clear_title">Effacer le journal ?</string>
     <string name="journal_clear_confirm">Le journal de toutes les nuits sera effacé de ce téléphone.</string>
     <string name="journal_privacy">Gardé 14 jours sur ce téléphone seulement, sans aucun son ni image.</string>
     <string name="journal_kind_cry">Pleurs</string>

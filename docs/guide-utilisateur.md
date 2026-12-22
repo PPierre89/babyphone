@@ -47,7 +47,7 @@ Les alertes sonnent sur le **volume alarme** : elles réveillent même télépho
 Pendant l'écoute :
 
 - **Vidéo** : allume la caméra du téléphone bébé, le temps que vous regardez. **Photo** enregistre l'image affichée dans votre galerie (*Images › Babyphone*). En quittant l'application, la vidéo continue dans une petite fenêtre (image dans l'image).
-- **Maintenir pour parler** : votre voix sort sur le téléphone bébé tant que vous appuyez. Le reste du temps, le téléphone bébé ne joue aucun son reçu.
+- **Maintenir pour parler** : votre voix sort sur le téléphone bébé tant que vous appuyez ; le pouce peut glisser, seul le fait de le lever coupe le micro. Le reste du temps, le téléphone bébé ne joue aucun son reçu.
 - **Veilleuse** : allume une lumière douce sur l'écran du téléphone bébé (l'application doit y être ouverte).
 - **Berceuses** : bruit rose, vagues, battements de cœur ou mélodies, avec arrêt automatique. Les pleurs restent surveillés pendant ce temps : le téléphone bébé reconnaît le son qu'il joue et l'ignore. Plus la berceuse est forte, moins les pleurs ressortent : préférez un volume modéré, et des pleurs faibles peuvent passer inaperçus.
 - **Détection de mouvement** : la caméra du téléphone bébé reste allumée et prévient quand bébé bouge (3 sensibilités). L'image est analysée sur le téléphone bébé, rien n'est enregistré ni envoyé. Plus fiable avec la veilleuse ou une lumière tamisée ; le téléphone bébé chauffe un peu plus, gardez-le branché.

@@ -284,15 +284,15 @@ fun ActionRonde(label: String, icone: ImageVector, onClick: () -> Unit, modifier
 @Composable
 fun ParlerRond(parle: Boolean, label: String, modifier: Modifier = Modifier, rondModifier: Modifier = Modifier) {
     val colors = Babyphone.colors
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(30.dp)) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Box(
             Modifier
                 .size(96.dp)
                 .drawBehind {
                     if (parle) {
                         val r = size.minDimension / 2
-                        drawCircle(colors.lavande.copy(alpha = 0.45f), radius = r + 12.dp.toPx(), style = Stroke(2.dp.toPx()))
-                        drawCircle(colors.lavande.copy(alpha = 0.2f), radius = r + 26.dp.toPx(), style = Stroke(2.dp.toPx()))
+                        drawCircle(colors.lavande.copy(alpha = 0.45f), radius = r + 8.dp.toPx(), style = Stroke(2.dp.toPx()))
+                        drawCircle(colors.lavande.copy(alpha = 0.2f), radius = r + 17.dp.toPx(), style = Stroke(2.dp.toPx()))
                     }
                 }
                 .clip(CircleShape)

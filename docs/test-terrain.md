@@ -44,6 +44,8 @@ Pour chaque réglage de sensibilité (faible, moyenne, élevée), téléphone b�
 
 - [ ] Vidéo : l'image arrive en moins de 3 s ; la caméra du bébé s'éteint quand la vidéo est coupée.
 - [ ] Vidéo de nuit dans la chambre (lumière éteinte, veilleuse allumée) : noter la lisibilité.
+- [ ] « Maintenir pour parler », en faisant glisser le pouce hors du bouton : la voix continue, la page ne défile pas.
+- [ ] Mode nuit avec le thème Jour (en journée) : « Calme », le nom de la chambre et « Pleurs » se lisent sur l'écran noir.
 - [ ] « Maintenir pour parler » : la voix sort sur le téléphone bébé, sans écho chez le parent ; l'indicateur micro d'Android s'éteint au relâchement.
 - [ ] Veilleuse depuis le parent : s'allume si l'application est ouverte sur le téléphone bébé ; sinon le parent voit l'avertissement. Un appui sur l'écran du bébé l'éteint.
 - [ ] Berceuse depuis le parent et depuis le bébé : démarre, minuterie respectée, fondu final.

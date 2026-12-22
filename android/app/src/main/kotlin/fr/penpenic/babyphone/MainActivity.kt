@@ -17,11 +17,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,6 +32,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.penpenic.babyphone.core.data.BabyphoneStore
 import fr.penpenic.babyphone.core.data.ThemeMode
+import fr.penpenic.babyphone.core.ui.Confirmation
 import fr.penpenic.babyphone.core.ui.theme.BabyphoneTheme
 import kotlinx.coroutines.delay
 import java.time.LocalTime
@@ -144,19 +142,18 @@ private fun BabyphoneRoot(state: RoleUiState, onRoleChosen: (Role?) -> Unit) {
         }
     }
     if (confirmChange) {
-        AlertDialog(
-            onDismissRequest = { confirmChange = false },
-            title = { Text(stringResource(R.string.role_change)) },
-            text = { Text(stringResource(R.string.role_change_confirm)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmChange = false
-                    BabyMonitorService.stop(context)
-                    ParentListenService.stop(context)
-                    onRoleChosen(null)
-                }) { Text(stringResource(R.string.role_change)) }
+        Confirmation(
+            titre = stringResource(R.string.role_change_title),
+            texte = stringResource(R.string.role_change_confirm),
+            action = stringResource(R.string.role_change),
+            annuler = stringResource(R.string.role_cancel),
+            onConfirmer = {
+                confirmChange = false
+                BabyMonitorService.stop(context)
+                ParentListenService.stop(context)
+                onRoleChosen(null)
             },
-            dismissButton = { TextButton(onClick = { confirmChange = false }) { Text(stringResource(R.string.role_cancel)) } },
+            onAnnuler = { confirmChange = false },
         )
     }
 }

@@ -13,6 +13,7 @@ import fr.penpenic.babyphone.core.ui.BabyphoneIcons
 import fr.penpenic.babyphone.core.ui.BoutonDiscret
 import fr.penpenic.babyphone.core.ui.BoutonTonal
 import fr.penpenic.babyphone.core.ui.Carte
+import fr.penpenic.babyphone.core.ui.Confirmation
 import fr.penpenic.babyphone.core.ui.LigneInfo
 import fr.penpenic.babyphone.core.ui.Puce
 import fr.penpenic.babyphone.core.ui.Separateur
@@ -27,14 +28,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -116,12 +115,17 @@ internal fun JournalCard(babyId: String?, now: Long, modifier: Modifier = Modifi
         Aide(stringResource(R.string.journal_privacy))
     }
     if (confirmClear) {
-        AlertDialog(
-            onDismissRequest = { confirmClear = false },
-            title = { Text(stringResource(R.string.journal_clear)) },
-            text = { Text(stringResource(R.string.journal_clear_confirm)) },
-            confirmButton = { TextButton(onClick = { store.clear(); confirmClear = false; selected = null }) { Text(stringResource(R.string.journal_clear)) } },
-            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.parent_cancel)) } },
+        Confirmation(
+            titre = stringResource(R.string.journal_clear_title),
+            texte = stringResource(R.string.journal_clear_confirm),
+            action = stringResource(R.string.journal_clear),
+            annuler = stringResource(R.string.parent_cancel),
+            onConfirmer = {
+                store.clear()
+                confirmClear = false
+                selected = null
+            },
+            onAnnuler = { confirmClear = false },
         )
     }
 }

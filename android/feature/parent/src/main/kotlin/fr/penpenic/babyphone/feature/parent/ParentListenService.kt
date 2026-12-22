@@ -2,6 +2,7 @@ package fr.penpenic.babyphone.feature.parent
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -162,6 +163,11 @@ class ParentListenService : LifecycleService() {
                 journalBaby?.let { journal.record(JournalKind.STOP, it) }
                 journal.record(JournalKind.START, baby.id)
                 journalBaby = baby.id
+            }
+            launch {
+                store.config.map { it.alertFilter }.distinctUntilChanged().collect { filter ->
+                    getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, ongoingNotification(mode, filter))
+                }
             }
             listenForever(baby)
         }
@@ -620,24 +626,35 @@ class ParentListenService : LifecycleService() {
     }
 
     private fun startInForeground(mode: ListenMode) {
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL_ID, getString(R.string.parent_channel_name), NotificationManager.IMPORTANCE_LOW),
         )
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, ongoingNotification(mode, filter = null), type)
+    }
+
+    /** @param filter alertes choisies par le parent : la notification ne promet que ce qui arrivera. `null` : pas encore lu. */
+    private fun ongoingNotification(mode: ListenMode, filter: AlertFilter?): Notification {
         val stop = PendingIntent.getService(
             this, 2, Intent(this, ParentListenService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+        return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(fr.penpenic.babyphone.core.data.R.drawable.ic_stat_babyphone)
             .setContentTitle(getString(if (mode == ListenMode.CONTINUOUS) R.string.parent_notification_title else R.string.parent_notification_watch))
-            .setContentText(getString(R.string.parent_notification_text))
+            .setContentText(
+                when (filter) {
+                    null -> null
+                    AlertFilter.CRY_ONLY -> getString(R.string.parent_notification_cry)
+                    AlertFilter.ANY_NOISE -> getString(R.string.parent_notification_noise)
+                    AlertFilter.NONE -> getString(R.string.parent_notification_none)
+                },
+            )
             .setContentIntent(openAppIntent())
             .addAction(0, getString(R.string.parent_stop), stop)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .build()
-        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
     }
 
     companion object {

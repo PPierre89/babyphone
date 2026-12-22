@@ -12,13 +12,17 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,10 +41,12 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import fr.penpenic.babyphone.core.ui.theme.Babyphone
 import fr.penpenic.babyphone.core.ui.theme.BabyphoneColors
 import fr.penpenic.babyphone.core.ui.theme.BabyphoneTextStyles
+import kotlin.math.roundToInt
 
 /** État de la chambre, tel que le halo l'affiche. */
 enum class HaloEtat {
@@ -68,9 +74,12 @@ fun HaloEtat.couleur(colors: BabyphoneColors): Color = when (this) {
  * un mot au centre. La couleur n'est jamais seule : le mot change avec elle, et l'anneau devient pointillé
  * quand la liaison est perdue. L'animation s'arrête si le système a coupé les animations.
  *
+ * Le mot tient toujours sur une ligne, sans être coupé : sa taille s'ajuste à la largeur du disque.
+ *
  * @param dessus petite ligne au-dessus du mot (« À l'écoute »).
  * @param dessous durée ou précision sous le mot (« depuis 2 h 14 »).
- * @param attenue version mode nuit : couleurs à 40 %, sans fond.
+ * @param attenue version mode nuit : couleurs à 40 %, sans fond. Pleurs et injoignable gardent leur pleine
+ *   intensité : ce sont les deux états qu'il faut voir de loin, les yeux à demi fermés.
  */
 @Composable
 fun Halo(
@@ -85,21 +94,21 @@ fun Halo(
     val colors = Babyphone.colors
     val couleur by animateColorAsState(etat.couleur(colors), label = "halo")
     val animations = rememberAnimationsOn()
-    val periode = when (etat) {
-        HaloEtat.CALME -> 5_000
-        HaloEtat.PLEURS, HaloEtat.INJOIGNABLE -> 1_400
-        else -> 3_000
-    }
-    val souffle = if (animations) {
-        val transition = rememberInfiniteTransition(label = "souffle")
-        transition.animateFloat(0f, 1f, infiniteRepeatable(tween(periode / 2, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "souffle").value
-    } else {
-        1f
-    }
-    val intensite = if (attenue) 0.4f else 1f
     val anneauPlein = etat == HaloEtat.PLEURS || etat == HaloEtat.INJOIGNABLE
+    val souffle = if (animations) {
+        rememberSouffle(
+            when (etat) {
+                HaloEtat.CALME -> 5_000
+                HaloEtat.PLEURS, HaloEtat.INJOIGNABLE -> 1_400
+                else -> 3_000
+            },
+        )
+    } else {
+        remember { mutableFloatStateOf(1f) }
+    }
+    val intensite = if (attenue && !anneauPlein) 0.4f else 1f
     val fond = if (attenue) Color.Black else colors.fond
-    val lueur = 28.dp
+    val lueur = if (diametre < 248.dp) 14.dp else 28.dp
 
     // Grandes polices : le texte rétrécit au-delà de 130 % pour rester dans le disque, de taille fixe.
     val reduction = LocalDensity.current.fontScale.let { if (it > 1.3f) 1.3f / it else 1f }
@@ -107,8 +116,9 @@ fun Halo(
         Canvas(Modifier.matchParentSize()) {
             val c = Offset(size.width / 2, size.height / 2)
             val disque = diametre.toPx() / 2 - 18.dp.toPx()
-            val rayonLueur = (diametre.toPx() / 2 + lueur.toPx()) * (0.96f + 0.06f * souffle)
-            val alpha = (0.55f + 0.45f * souffle) * intensite
+            val rayonLueur = (diametre.toPx() / 2 + lueur.toPx()) * (0.96f + 0.06f * souffle.value)
+            // Lu ici, au moment de dessiner : la respiration ne refait ni la mise en page ni les textes.
+            val alpha = (0.55f + 0.45f * souffle.value) * intensite
             drawCircle(
                 brush = Brush.radialGradient(
                     0f to couleur.copy(alpha = 0.34f * alpha),
@@ -138,7 +148,7 @@ fun Halo(
             }
         }
         Column(
-            Modifier.width(diametre - 64.dp).padding(horizontal = 4.dp),
+            Modifier.width(diametre - 64.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -152,21 +162,35 @@ fun Halo(
                 },
             ) {
                 dessus?.let { Text(it, style = MaterialTheme.typography.titleSmall.reduite(reduction), color = douce, textAlign = TextAlign.Center) }
-                val grand = BabyphoneTextStyles.halo.let { s ->
-                    val echelle = diametre.value / 248f * reduction
-                    when {
-                        mot.length > 9 -> s.copy(fontSize = 34.sp * echelle, lineHeight = 38.sp * echelle)
-                        else -> s.copy(fontSize = s.fontSize * echelle, lineHeight = s.lineHeight * echelle)
-                    }
-                }
-                Text(mot, style = grand, color = couleur.copy(alpha = intensite), textAlign = TextAlign.Center, maxLines = 2)
+                Text(
+                    mot,
+                    style = BabyphoneTextStyles.halo.copy(lineHeight = 1.08.em),
+                    color = couleur.copy(alpha = intensite),
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    softWrap = false,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = BabyphoneTextStyles.halo.fontSize * (diametre.value / 248f * reduction), stepSize = 0.5.sp),
+                )
             }
             dessous?.let {
-                Text(it, style = BabyphoneTextStyles.chiffres.copy(fontSize = 15.sp * reduction, lineHeight = 20.sp * reduction), color = colors.encre.copy(alpha = intensite), textAlign = TextAlign.Center)
+                Text(it, style = BabyphoneTextStyles.chiffres.copy(fontSize = 15.sp * reduction, lineHeight = 20.sp * reduction), color = colors.encre.copy(alpha = intensite), textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = diametre - 80.dp))
             }
         }
     }
 }
+
+/**
+ * La respiration, de 0 à 1 et retour en [periode] ms, par paliers trop fins pour se voir : l'écran n'est redessiné
+ * qu'à chaque palier (une dizaine de fois par seconde au calme) et non à chaque image, toute la nuit en mode nuit.
+ */
+@Composable
+private fun rememberSouffle(periode: Int): State<Float> {
+    val transition = rememberInfiniteTransition(label = "souffle")
+    val continu = transition.animateFloat(0f, 1f, infiniteRepeatable(tween(periode / 2, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "souffle")
+    return remember(continu) { derivedStateOf { (continu.value * PALIERS).roundToInt() / PALIERS } }
+}
+
+private const val PALIERS = 32f
 
 private fun TextStyle.reduite(facteur: Float): TextStyle = if (facteur >= 1f) this else copy(fontSize = fontSize * facteur, lineHeight = lineHeight * facteur)
 
