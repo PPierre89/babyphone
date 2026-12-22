@@ -38,6 +38,8 @@ Identifiants (famille, appareil) : 8 à 64 caractères parmi `A-Z a-z 0-9 _ -`. 
 
 Négociation : le parent envoie `offer` — audio en réception + émission (le micro du parent ne s'ouvre que pendant « Parler »), vidéo en réception s'il la demande. Le bébé répond avec son micro, et sa caméra si l'offre contient une ligne vidéo. Changer d'avis (activer la vidéo) = `hangup` puis nouvelle offre.
 
+Liaison vivante : être connecté, ou « en ligne » sur le NAS, ne suffit pas. Le parent n'affiche la surveillance et n'envoie son `offer` qu'après un premier `status` valide, attendu 10 s au plus. Il ferme la liaison et la refait après 75 s sans message valide du téléphone bébé (soit deux `status` manqués).
+
 ## Mode local (Wi-Fi)
 
 - Découverte mDNS : service `_babyphone._tcp`, attribut TXT `id` = identifiant du téléphone bébé ; à défaut, dernière adresse connue.
@@ -84,7 +86,7 @@ L'administration du NAS affiche `babyphone://enroll?v=1&srv=<domaine>&code=<code
 
 ### Messages scellés
 
-Le `payload` des messages relayés vaut `{"sealed": base64url(iv ‖ AES-256-GCM(linkKey, {"t": horodatage, "p": payload}))}`, avec pour données associées `"babyphone-seal-v1|" + type + "|" + émetteur + "|" + destinataire`. Le destinataire refuse un message altéré, rejoué (nonce déjà vu) ou daté de plus de 2 minutes. Les messages à plusieurs parents sont scellés une fois par destinataire.
+Le `payload` des messages relayés vaut `{"sealed": base64url(iv ‖ AES-256-GCM(linkKey, {"t": horodatage, "p": payload}))}`, avec pour données associées `"babyphone-seal-v1|" + type + "|" + émetteur + "|" + destinataire`. Le destinataire refuse un message altéré, rejoué (nonce déjà vu) ou daté de plus de 2 minutes. Les messages à plusieurs parents sont scellés une fois par destinataire. Un message authentique refusé pour sa date sert seulement à expliquer la panne au parent (« les deux téléphones ne sont pas à la même heure ») : il n'est jamais accepté, et l'écart mesuré ne corrige pas l'horloge.
 
 ### Messages du serveur
 

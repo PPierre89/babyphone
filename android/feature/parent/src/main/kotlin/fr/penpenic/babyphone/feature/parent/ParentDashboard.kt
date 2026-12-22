@@ -95,6 +95,7 @@ import org.webrtc.VideoTrack
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Écoute en cours. L'ordre de l'écran suit l'urgence : le halo (l'état de la chambre, lisible d'un coup d'œil),
@@ -117,6 +118,7 @@ internal fun ListeningDashboard(snapshot: ListenSnapshot, onChangeRole: () -> Un
         onPauseOrDispose { ParentListenState.setDashboardVisible(false) }
     }
 
+    val canAlert = rememberCanAlert()
     var nightMode by remember { mutableStateOf(false) }
     val connected = snapshot.status == ListenStatus.LISTENING || snapshot.status == ListenStatus.WATCHING
 
@@ -130,8 +132,16 @@ internal fun ListeningDashboard(snapshot: ListenSnapshot, onChangeRole: () -> Un
     Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         val store = remember { BabyphoneStore.get(context) }
         val config by store.config.collectAsStateWithLifecycle(initialValue = null)
-        StatusHalo(snapshot, now, config?.alertFilter)
-        if (connected) NoiseSection(now)
+        StatusHalo(snapshot, now, config?.alertFilter.takeIf { canAlert })
+        // Juste sous le halo : dans ces deux cas, rien ne préviendra le parent.
+        if (!canAlert) AlertsBlockedBanner()
+        if (!connected) snapshot.clockSkewMs?.let { skew ->
+            Bandeau(
+                titre = stringResource(R.string.parent_clock_title),
+                texte = stringResource(if (skew > 0) R.string.parent_clock_ahead else R.string.parent_clock_behind, formatSince(abs(skew))),
+            )
+        }
+        if (connected) NoiseSection(now, paused = snapshot.baby?.isPaused() == true)
         if (!unrestricted) {
             Bandeau(
                 titre = stringResource(R.string.parent_background_title),
@@ -173,6 +183,13 @@ internal const val RECENT_ALERT_MS = 60_000L
 internal fun recentAlert(snapshot: ListenSnapshot, now: Long): AlertPayload? =
     snapshot.lastAlert?.takeIf { now - it.at < RECENT_ALERT_MS }
 
+/**
+ * Début du calme affiché : dernière alerte ou début de la surveillance sans trou, le plus récent des deux.
+ * `null` tant que le téléphone bébé n'a pas confirmé qu'il surveille.
+ */
+internal fun calmSince(snapshot: ListenSnapshot): Long? =
+    snapshot.watchedSinceMillis?.let { maxOf(it, snapshot.lastAlert?.at ?: it) }
+
 /** Ligne au-dessus du mot : en mode écoute continue, la liaison sans le son n'est pas « Alertes seules ». */
 internal fun haloTopLine(snapshot: ListenSnapshot): Int? = when (snapshot.status) {
     ListenStatus.LISTENING -> R.string.parent_halo_listening
@@ -191,17 +208,27 @@ private fun haloContent(snapshot: ListenSnapshot, now: Long): HaloContent {
     return when (snapshot.status) {
         ListenStatus.CONNECTING, ListenStatus.IDLE -> HaloContent(HaloEtat.CONNEXION, R.string.parent_halo_connecting, null, null)
         ListenStatus.RECONNECTING -> HaloContent(HaloEtat.CONNEXION, R.string.parent_halo_cut, null, stringResource(R.string.parent_halo_reconnecting))
-        ListenStatus.UNREACHABLE -> HaloContent(HaloEtat.INJOIGNABLE, R.string.parent_halo_unreachable, null, stringResource(R.string.parent_halo_check))
+        ListenStatus.UNREACHABLE -> HaloContent(HaloEtat.INJOIGNABLE, R.string.parent_halo_unreachable, null, stringResource(if (snapshot.clockSkewMs != null) R.string.parent_halo_clock else R.string.parent_halo_check))
         ListenStatus.LISTENING, ListenStatus.WATCHING -> when (recent?.kind) {
             AlertPayload.KIND_CRY -> HaloContent(HaloEtat.PLEURS, R.string.parent_halo_cry, dessus, ago)
             AlertPayload.KIND_MOTION -> HaloContent(HaloEtat.BRUIT, R.string.parent_halo_motion, dessus, ago)
-            null -> {
-                val since = snapshot.lastAlert?.at ?: snapshot.startedAtMillis
-                HaloContent(HaloEtat.CALME, R.string.parent_halo_calm, dessus, since?.let { stringResource(R.string.parent_halo_since, formatSince(now - it)) })
+            // Détection en pause : « Calme » serait une promesse que personne ne vérifie.
+            null -> if (snapshot.baby?.isPaused() == true) {
+                HaloContent(HaloEtat.PAUSE, R.string.parent_halo_paused, dessus, pauseReason(snapshot.baby))
+            } else {
+                HaloContent(HaloEtat.CALME, R.string.parent_halo_calm, dessus, calmSince(snapshot)?.let { stringResource(R.string.parent_halo_since, formatSince(now - it)) })
             }
             else -> HaloContent(HaloEtat.BRUIT, R.string.parent_halo_noise, dessus, ago)
         }
     }
+}
+
+/** Sous « En pause » : l'heure de reprise pendant une berceuse, sinon un parent est en train de parler. */
+@Composable
+private fun pauseReason(baby: BabyStatus): String {
+    if (baby.lullaby == null) return stringResource(R.string.parent_halo_talking)
+    val until = baby.lullabyEndsAtMillis ?: return stringResource(R.string.parent_halo_lullaby)
+    return stringResource(R.string.parent_halo_resumes, DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(until)))
 }
 
 @Composable
@@ -225,8 +252,10 @@ private fun StatusHalo(snapshot: ListenSnapshot, now: Long, filter: AlertFilter?
             )
         }
         snapshot.baby?.let { RoomLine(it) }
+        if (snapshot.transport != null && snapshot.baby?.lullaby != null) Aide(stringResource(R.string.parent_detection_paused), textAlign = TextAlign.Center)
         // Le filtre actif, pour qu'un parent réglé sur « pleurs » ne croie pas être prévenu de tout bruit.
-        filter?.let {
+        // Pas pendant une pause : la ligne promettrait des alertes qui ne peuvent pas arriver.
+        filter?.takeIf { it == AlertFilter.NONE || snapshot.baby?.isPaused() != true }?.let {
             Aide(
                 stringResource(
                     when (it) {
@@ -274,7 +303,7 @@ private fun RoomItem(icone: ImageVector, texte: String, alert: Boolean = false) 
 
 /** L'horizon : le bruit de la chambre, en direct, même sans écouter le son. */
 @Composable
-private fun NoiseSection(now: Long) {
+private fun NoiseSection(now: Long, paused: Boolean) {
     val level by ParentListenState.level.collectAsStateWithLifecycle()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (level.isStale(now)) {
@@ -284,7 +313,8 @@ private fun NoiseSection(now: Long) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     stringResource(
-                        when (level.loudness) {
+                        // Détection en pause : ni « Calme » ni « au-dessus du seuil d'alerte », le micro entend la berceuse.
+                        if (paused) R.string.parent_noise_title else when (level.loudness) {
                             SoundLevel.Loudness.QUIET -> R.string.parent_noise_quiet
                             SoundLevel.Loudness.SOFT -> R.string.parent_noise_soft
                             SoundLevel.Loudness.NOISE -> R.string.parent_noise_noise
@@ -296,7 +326,7 @@ private fun NoiseSection(now: Long) {
                 )
                 Aide(stringResource(R.string.parent_noise_minute))
             }
-            Aide(stringResource(R.string.parent_noise_legend))
+            if (!paused) Aide(stringResource(R.string.parent_noise_legend))
         }
     }
 }
@@ -410,7 +440,6 @@ private fun RoomControls(snapshot: ListenSnapshot) {
                 })
             }
         }
-        if (baby.detectionPaused) Aide(stringResource(R.string.parent_detection_paused))
         Separateur()
         Text(stringResource(R.string.parent_motion), style = MaterialTheme.typography.titleSmall)
         if (baby.motion) {

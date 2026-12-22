@@ -21,6 +21,7 @@ Le protocole du jalon G1 (8 h d'écoute, latence au clap) reste valable : [phase
 - [ ] Redémarrer la box : l'écoute reprend seule (nouvelle adresse retrouvée par mDNS).
 - [ ] « Alertes seules » : pas de son, statut « Alertes seules, prêt à alerter ». « Écouter maintenant » : le son arrive.
 - [ ] Éteindre le Wi-Fi du téléphone bébé : alerte « injoignable » après 30 s environ.
+- [ ] Android 14 ou plus récent : couper puis remettre le Wi-Fi du téléphone bébé 5 fois de suite pendant « Alertes seules ». L'application parent ne s'arrête jamais et retrouve la liaison.
 
 ## 3. Détection et alertes
 
@@ -35,6 +36,8 @@ Pour chaque réglage de sensibilité (faible, moyenne, élevée), téléphone b�
 
 - [ ] Le bouton « Écouter » de la notification d'alerte lance le son en mode veille.
 - [ ] Une seule notification pour une crise de pleurs de 20 s (délai de garde de 30 s).
+- [ ] Vidéo de pleurs quasi ininterrompus pendant 5 minutes : une alerte toutes les 30 s environ, jusqu'au bout.
+- [ ] Notifications de Babyphone coupées dans Android (téléphone parent) : bandeau « Aucune alerte ne peut sonner », « Alertes seules » ne démarre pas, « Écouter » démarre. **Autoriser** rétablit tout.
 - [ ] Batterie du téléphone bébé sous 15 % et débranché : notification « Batterie faible ».
 
 ## 4. Fonctions
@@ -44,6 +47,7 @@ Pour chaque réglage de sensibilité (faible, moyenne, élevée), téléphone b�
 - [ ] « Maintenir pour parler » : la voix sort sur le téléphone bébé, sans écho chez le parent ; l'indicateur micro d'Android s'éteint au relâchement.
 - [ ] Veilleuse depuis le parent : s'allume si l'application est ouverte sur le téléphone bébé ; sinon le parent voit l'avertissement. Un appui sur l'écran du bébé l'éteint.
 - [ ] Berceuse depuis le parent et depuis le bébé : démarre, minuterie respectée, fondu final ; la détection reprend ensuite.
+- [ ] Pendant la berceuse, et pendant qu'un parent parle : halo « En pause » chez chaque parent, jamais « Calme ». Ensuite « Calme depuis » repart de zéro.
 
 ## 5. À distance (NAS)
 
@@ -55,6 +59,7 @@ Pour chaque réglage de sensibilité (faible, moyenne, élevée), téléphone b�
 - [ ] Ré-appairer le parent (pour qu'il reçoive l'adresse du NAS).
 - [ ] Parent en 4G (Wi-Fi coupé) : « Écouter » → chemin « À distance… » en moins de 10 s ; noter si c'est direct ou via le relais.
 - [ ] Alerte reçue en 4G, en veille, écran éteint, 30 minutes après le début.
+- [ ] Parent en 4G, heure du téléphone parent décalée de 5 minutes à la main : jamais « Calme », bandeau « Les deux téléphones ne sont pas à la même heure », notification en une minute environ. Heure automatique remise : la liaison revient seule.
 - [ ] Retirer le parent côté bébé : l'écoute à distance s'arrête immédiatement et ne reprend pas.
 
 ## 6. Sécurité

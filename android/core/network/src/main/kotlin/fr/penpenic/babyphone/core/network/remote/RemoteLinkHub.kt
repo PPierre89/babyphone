@@ -70,6 +70,9 @@ class RemoteLinkHub(
     /** Liaison vers [peerId] s'il est en ligne et appairé. */
     fun linkFor(peerId: String): PeerLink? = linkInternal(peerId)
 
+    /** Écart d'horloge qui fait refuser les messages de [peerId], ou `null` (voir [PayloadSealer.clockSkewMs]). */
+    fun clockSkewMs(peerId: String): Long? = synchronized(links) { sealers[peerId] }?.clockSkewMs
+
     private fun linkInternal(peerId: String): RemotePeerLink? {
         if (peerId !in remote.onlinePeers.value) return null
         var created: RemotePeerLink? = null

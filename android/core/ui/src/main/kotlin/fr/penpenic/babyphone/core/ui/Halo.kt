@@ -43,14 +43,23 @@ import fr.penpenic.babyphone.core.ui.theme.BabyphoneColors
 import fr.penpenic.babyphone.core.ui.theme.BabyphoneTextStyles
 
 /** État de la chambre, tel que le halo l'affiche. */
-enum class HaloEtat { CALME, BRUIT, PLEURS, INJOIGNABLE, CONNEXION }
+enum class HaloEtat {
+    CALME,
+    BRUIT,
+    PLEURS,
+    INJOIGNABLE,
+    CONNEXION,
 
-/** Couleur d'un état : sauge (calme), ambre (bruit), corail (pleurs, injoignable), encre-douce (connexion). */
+    /** La détection est en pause : on ne sait pas si la chambre est calme. */
+    PAUSE,
+}
+
+/** Couleur d'un état : sauge (calme), ambre (bruit), corail (pleurs, injoignable), encre-douce (connexion, pause). */
 fun HaloEtat.couleur(colors: BabyphoneColors): Color = when (this) {
     HaloEtat.CALME -> colors.sauge
     HaloEtat.BRUIT -> colors.ambre
     HaloEtat.PLEURS, HaloEtat.INJOIGNABLE -> colors.corail
-    HaloEtat.CONNEXION -> colors.encreDouce
+    HaloEtat.CONNEXION, HaloEtat.PAUSE -> colors.encreDouce
 }
 
 /**

@@ -3,6 +3,7 @@ package fr.penpenic.babyphone.feature.parent
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -95,21 +97,33 @@ private fun Home(cfg: LocalConfig, onPair: () -> Unit, onOpenSettings: () -> Uni
     val store = remember { BabyphoneStore.get(context) }
     val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf<Pair<PairedDevice, ListenMode>?>(null) }
+    val canAlert = rememberCanAlert()
+
+    /** « Alertes seules » demandé pour ce téléphone bébé, alors qu'aucune alerte ne peut sonner. */
+    var watchRefusedFor by rememberSaveable { mutableStateOf<String?>(null) }
+    fun begin(baby: PairedDevice, mode: ListenMode) {
+        // « Écouter » donne le son même sans notifications. « Alertes seules » ne ferait rien du tout, sans le dire.
+        if (mode == ListenMode.ALERTS_ONLY && !ParentAlerts.canAlert(context)) {
+            watchRefusedFor = baby.id
+            return
+        }
+        watchRefusedFor = null
+        if (mode != cfg.listenMode) scope.launch { store.update { it.copy(listenMode = mode) } }
+        ParentListenService.start(context, baby.id, mode)
+    }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        // L'écoute fonctionne même si les notifications sont refusées ; seules les alertes en dépendent.
-        pending?.let { (baby, mode) -> ParentListenService.start(context, baby.id, mode) }
+        pending?.let { (baby, mode) -> begin(baby, mode) }
     }
     fun listen(baby: PairedDevice, mode: ListenMode) {
         pending = baby to mode
-        if (mode != cfg.listenMode) scope.launch { store.update { it.copy(listenMode = mode) } }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        else ParentListenService.start(context, baby.id, mode)
+        else begin(baby, mode)
     }
 
     Logotype(onOpenSettings)
     Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         // Les réglages des alertes sont dans Réglages, mais ce qui les empêche de réveiller reste visible ici.
-        AlertBlockers()
+        if (canAlert) AlertBlockers() else AlertsBlockedBanner()
         cfg.babies.forEach { baby ->
             Carte {
                 Text(baby.name, style = MaterialTheme.typography.titleLarge)
@@ -131,6 +145,7 @@ private fun Home(cfg: LocalConfig, onPair: () -> Unit, onOpenSettings: () -> Uni
                         BoutonTonal(watchLabel, { listen(baby, ListenMode.ALERTS_ONLY) }, Modifier.fillMaxWidth(), icone = BabyphoneIcons.Cloche)
                     }
                 }
+                if (watchRefusedFor == baby.id && !canAlert) Aide(stringResource(R.string.parent_watch_refused), couleur = Babyphone.colors.corail)
                 Aide(stringResource(R.string.parent_watch_help))
             }
         }
@@ -145,6 +160,49 @@ private fun Home(cfg: LocalConfig, onPair: () -> Unit, onOpenSettings: () -> Uni
         JournalCard(babyId = journalBaby, now = System.currentTimeMillis())
 
     }
+}
+
+/** Les alertes peuvent-elles sonner ? Revérifié à chaque retour sur l'écran (réglages du téléphone, demande d'autorisation). */
+@Composable
+internal fun rememberCanAlert(): Boolean {
+    val context = LocalContext.current
+    var canAlert by remember { mutableStateOf(ParentAlerts.canAlert(context)) }
+    LifecycleResumeEffect(Unit) {
+        canAlert = ParentAlerts.canAlert(context)
+        onPauseOrDispose { }
+    }
+    return canAlert
+}
+
+/** Notifications refusées ou canal d'alerte coupé : ni pleurs, ni perte de liaison ne préviendront personne. */
+@Composable
+internal fun AlertsBlockedBanner() {
+    val context = LocalContext.current
+    val activity = LocalActivity.current
+    fun openSettings() {
+        val _ = runCatching { context.startActivity(ParentAlerts.alertSettings(context)) }
+    }
+    fun canAskAgain() = activity != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.POST_NOTIFICATIONS)
+
+    var couldAskBefore by remember { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        // Refus définitif : Android ne pose plus la question, il ne reste que les réglages.
+        if (!granted && !couldAskBefore && !canAskAgain()) openSettings()
+    }
+    Bandeau(
+        titre = stringResource(R.string.parent_alerts_blocked_title),
+        texte = stringResource(R.string.parent_alerts_blocked_text),
+        action = stringResource(R.string.parent_allow),
+        onAction = {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasPermission(context, Manifest.permission.POST_NOTIFICATIONS)) {
+                couldAskBefore = canAskAgain()
+                launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                openSettings()
+            }
+        },
+    )
 }
 
 /** Sur l'accueil : seulement si une autorisation manque pour que les alertes réveillent (affichage plein écran). */
@@ -180,9 +238,11 @@ internal fun AlertSettings() {
         dnd = ParentAlerts.dndAccess(context)
         onPauseOrDispose { }
     }
+    val canAlert = rememberCanAlert()
     Carte(titre = stringResource(R.string.parent_alerts_title), icone = BabyphoneIcons.Cloche) {
+        if (!canAlert) AlertsBlockedBanner()
         Aide(stringResource(R.string.parent_alerts_volume_hint))
-        BoutonTonal(stringResource(R.string.parent_alert_test), { ParentAlerts.test(context) }, Modifier.fillMaxWidth(), icone = BabyphoneIcons.Cloche)
+        BoutonTonal(stringResource(R.string.parent_alert_test), { ParentAlerts.test(context) }, Modifier.fillMaxWidth(), icone = BabyphoneIcons.Cloche, enabled = canAlert)
         if (!fullScreen) {
             Bandeau(
                 titre = stringResource(R.string.parent_full_screen_title),

@@ -37,17 +37,19 @@ Les noms se règlent dans **Réglages** de chaque téléphone (*Chambre* côté 
 
 Les alertes sonnent sur le **volume alarme** : elles réveillent même téléphone en silencieux ou en vibreur. Faites un essai avant la nuit avec **Tester l'alerte** (**Réglages** → *Alertes*). Si Android le demande, autorisez l'**affichage plein écran** (un pleur allume l'écran, même verrouillé) et, si vous utilisez le mode **Ne pas déranger** sans autoriser les alarmes, donnez l'accès à Babyphone.
 - **Me prévenir pour** : *Bruit ou mouvement* (par défaut), *Pleurs* seulement, ou *Rien*.
-- **Calme depuis…** : le temps écoulé depuis la dernière alerte. En dessous : la luminosité de la chambre (et sa température si le téléphone bébé a ce capteur, ce qui est rare).
+- **Calme depuis…** : le temps écoulé depuis la dernière alerte, ou depuis que la surveillance tourne sans trou (une coupure ou une berceuse remet le compteur à zéro). « Calme » ne s'affiche que si le téléphone bébé répond vraiment et que sa détection est active. En dessous : la luminosité de la chambre (et sa température si le téléphone bébé a ce capteur, ce qui est rare).
+- **En pause** : la détection des pleurs et du bruit est suspendue, pendant une berceuse (l'heure de reprise est indiquée) ou pendant qu'un parent parle. Aucune alerte de pleurs ne peut arriver à ce moment-là.
 - **Mode nuit** : écran noir à luminosité minimale, avec l'essentiel (calme ou alerte, niveau sonore). Touchez l'écran pour en sortir.
 - **Bruit dans la chambre** : une jauge en direct, avec un trait qui marque le seuil d'alerte, et l'historique de la dernière minute. Elle fonctionne aussi en mode alertes seules, sans écouter le son.
-- Si le téléphone bébé ne répond plus pendant 30 secondes, une notification prioritaire vous prévient.
+- Si la liaison est coupée et ne revient pas en 30 secondes, une notification prioritaire vous prévient. Un téléphone bébé qui reste joignable mais n'envoie plus rien est repéré au bout de 75 secondes environ, puis signalé de la même façon.
+- Les alertes passent par les notifications : si elles sont coupées pour Babyphone, un bandeau rouge l'indique, avec un bouton **Autoriser**, et **Alertes seules** ne démarre pas.
 
 Pendant l'écoute :
 
 - **Vidéo** : allume la caméra du téléphone bébé, le temps que vous regardez. **Photo** enregistre l'image affichée dans votre galerie (*Images › Babyphone*). En quittant l'application, la vidéo continue dans une petite fenêtre (image dans l'image).
 - **Maintenir pour parler** : votre voix sort sur le téléphone bébé tant que vous appuyez. Le reste du temps, le téléphone bébé ne joue aucun son reçu.
 - **Veilleuse** : allume une lumière douce sur l'écran du téléphone bébé (l'application doit y être ouverte).
-- **Berceuses** : bruit rose, vagues, battements de cœur ou mélodies, avec arrêt automatique. La détection des pleurs est en pause pendant le son.
+- **Berceuses** : bruit rose, vagues, battements de cœur ou mélodies, avec arrêt automatique. La détection des pleurs est en pause pendant le son : le halo affiche **En pause**.
 - **Détection de mouvement** : la caméra du téléphone bébé reste allumée et prévient quand bébé bouge (3 sensibilités). L'image est analysée sur le téléphone bébé, rien n'est enregistré ni envoyé. Plus fiable avec la veilleuse ou une lumière tamisée ; le téléphone bébé chauffe un peu plus, gardez-le branché.
 
 Réglages du téléphone parent : **Volume d'écoute** *Renforcé ×2* ou *×4* pour entendre les sons faibles (le bruit de fond est amplifié aussi).
@@ -95,6 +97,8 @@ Il faut le NAS configuré ([deploy/README.md](../deploy/README.md)), puis :
 | Le QR code n'est pas reconnu | Rapprocher le téléphone, éviter les reflets ; vérifier que les deux applications ont la même version |
 | « Téléphone bébé injoignable » | Vérifier que le téléphone bébé est allumé, branché, sur le Wi-Fi, et que la notification « Babyphone actif » est présente |
 | Pas d'alerte de pleurs | Regarder la jauge *Bruit dans la chambre* : si les pleurs ne dépassent pas le trait, augmenter la sensibilité ou rapprocher le téléphone du lit. Vérifier *Me prévenir pour* et les notifications du téléphone parent |
+| « Aucune alerte ne peut sonner » | Les notifications de Babyphone sont coupées sur ce téléphone : toucher **Autoriser** |
+| « Les deux téléphones ne sont pas à la même heure » | À distance, les messages datés de plus de 2 minutes d'écart sont refusés, par sécurité. Activer la date et l'heure automatiques dans les réglages des deux téléphones |
 | Écho ou sifflement pendant un essai | Les deux téléphones sont trop proches : chacun capte le son de l'autre. Faire l'essai dans deux pièces différentes |
 | Le téléphone bébé s'arrête écran éteint | Accepter l'autorisation d'activité en arrière-plan (carte rouge sur l'écran) ; sur Samsung, retirer aussi l'application des *Applications en veille* |
 | « Refusé par le NAS » | Vérifier l'adresse et le code d'enrôlement ; après un changement de NAS, ressaisir le code |

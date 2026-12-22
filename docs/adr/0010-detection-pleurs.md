@@ -2,6 +2,7 @@
 
 - Statut : accepté, à réévaluer après la bêta
 - Date : 2026-12-08
+- Complété par : [ADR 0014](0014-detection-adaptative-echo-veille.md) (seuils devenus relatifs au bruit de fond : les valeurs ci-dessous sont celles du départ)
 
 ## Contexte
 
