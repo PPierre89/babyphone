@@ -8,7 +8,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,9 +35,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -71,6 +71,7 @@ import fr.penpenic.babyphone.core.ui.BoutonIcone
 import fr.penpenic.babyphone.core.ui.BoutonPrincipal
 import fr.penpenic.babyphone.core.ui.BoutonTonal
 import fr.penpenic.babyphone.core.ui.Carte
+import fr.penpenic.babyphone.core.ui.Confirmation
 import fr.penpenic.babyphone.core.ui.EnTete
 import fr.penpenic.babyphone.core.ui.Halo
 import fr.penpenic.babyphone.core.ui.HaloEtat
@@ -83,7 +84,9 @@ import fr.penpenic.babyphone.core.ui.Sceau
 import fr.penpenic.babyphone.core.ui.Separateur
 import fr.penpenic.babyphone.core.ui.SoundLevel
 import fr.penpenic.babyphone.core.ui.Ton
+import fr.penpenic.babyphone.core.ui.appuiMaintenu
 import fr.penpenic.babyphone.core.ui.theme.Babyphone
+import fr.penpenic.babyphone.core.ui.theme.BabyphoneTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -99,7 +102,8 @@ import kotlin.math.abs
 
 /**
  * Écoute en cours. L'ordre de l'écran suit l'urgence : le halo (l'état de la chambre, lisible d'un coup d'œil),
- * le bruit, les gestes de la nuit (parler, veilleuse, vidéo…), ce qui demande attention, puis le détail.
+ * les gestes de la nuit (parler, veilleuse, vidéo…), le bruit, ce qui demande attention, puis le détail. Halo et
+ * gestes tiennent sans défiler sur un petit écran : la nuit, « Parler » se trouve toujours au même endroit.
  */
 @Composable
 internal fun ListeningDashboard(snapshot: ListenSnapshot, onChangeRole: () -> Unit) {
@@ -120,6 +124,7 @@ internal fun ListeningDashboard(snapshot: ListenSnapshot, onChangeRole: () -> Un
 
     val canAlert = rememberCanAlert()
     var nightMode by remember { mutableStateOf(false) }
+    var confirmStop by remember { mutableStateOf(false) }
     val connected = snapshot.status == ListenStatus.LISTENING || snapshot.status == ListenStatus.WATCHING
 
     EnTete(
@@ -129,10 +134,12 @@ internal fun ListeningDashboard(snapshot: ListenSnapshot, onChangeRole: () -> Un
             BoutonIcone(BabyphoneIcons.Echanger, stringResource(R.string.parent_change_role), onChangeRole)
         },
     )
-    Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+    // Petit écran : halo plus petit et moins d'espace, pour laisser les gestes de la nuit à l'écran sans défiler.
+    val compact = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } < SMALL_SCREEN
+    Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 14.dp else 20.dp)) {
         val store = remember { BabyphoneStore.get(context) }
         val config by store.config.collectAsStateWithLifecycle(initialValue = null)
-        StatusHalo(snapshot, now, config?.alertFilter.takeIf { canAlert })
+        StatusHalo(snapshot, now, config?.alertFilter.takeIf { canAlert }, compact)
         // Juste sous le halo : dans ces deux cas, rien ne préviendra le parent.
         if (!canAlert) AlertsBlockedBanner()
         if (!connected) snapshot.clockSkewMs?.let { skew ->
@@ -141,7 +148,10 @@ internal fun ListeningDashboard(snapshot: ListenSnapshot, onChangeRole: () -> Un
                 texte = stringResource(if (skew > 0) R.string.parent_clock_ahead else R.string.parent_clock_behind, formatSince(abs(skew))),
             )
         }
-        if (connected) NoiseSection(now, paused = snapshot.baby?.isPaused() == true)
+        if (connected) {
+            NightGestures(snapshot, onNightMode = { nightMode = true })
+            NoiseSection(now, paused = snapshot.baby?.isPaused() == true)
+        }
         if (!unrestricted) {
             Bandeau(
                 titre = stringResource(R.string.parent_background_title),
@@ -157,16 +167,28 @@ internal fun ListeningDashboard(snapshot: ListenSnapshot, onChangeRole: () -> Un
             BabyVideo(video, egl, Modifier.fillMaxWidth().aspectRatio(4f / 3f).clip(MaterialTheme.shapes.small).background(Color.Black))
         }
 
-        if (connected) {
-            NightGestures(snapshot, onNightMode = { nightMode = true })
-            RoomControls(snapshot)
-        }
+        if (connected) RoomControls(snapshot)
 
         JournalCard(snapshot.babyId, now, live = true)
         Metrics(snapshot, now)
-        BoutonDanger(stringResource(R.string.parent_stop), { ParentListenService.stop(context) }, Modifier.fillMaxWidth(), icone = BabyphoneIcons.Arret)
+        BoutonDanger(stringResource(R.string.parent_stop), { confirmStop = true }, Modifier.fillMaxWidth(), icone = BabyphoneIcons.Arret)
     }
-    if (nightMode) NightModeOverlay(snapshot, now) { nightMode = false }
+    // Un appui de travers la nuit ne doit pas couper les alertes sans qu'on s'en rende compte.
+    if (confirmStop) {
+        Confirmation(
+            titre = stringResource(R.string.parent_stop_title),
+            texte = stringResource(R.string.parent_stop_text),
+            action = stringResource(R.string.parent_stop),
+            annuler = stringResource(R.string.parent_cancel),
+            onConfirmer = {
+                confirmStop = false
+                ParentListenService.stop(context)
+            },
+            onAnnuler = { confirmStop = false },
+        )
+    }
+    // Écran noir : toujours les couleurs du thème Nuit. Celles du thème Jour y sont illisibles.
+    if (nightMode) BabyphoneTheme(night = true) { NightModeOverlay(snapshot, now) { nightMode = false } }
 }
 
 /** Ce que le halo affiche, selon la liaison et la dernière alerte (moins d'une minute). */
@@ -228,14 +250,15 @@ private fun lullabyMasks(snapshot: ListenSnapshot): Boolean =
     snapshot.baby?.lullaby != null && snapshot.baby.isPaused() && !snapshot.talking
 
 @Composable
-private fun StatusHalo(snapshot: ListenSnapshot, now: Long, filter: AlertFilter?) {
+private fun StatusHalo(snapshot: ListenSnapshot, now: Long, filter: AlertFilter?, compact: Boolean) {
     val content = haloContent(snapshot, now)
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)) {
         Halo(
             etat = content.etat,
             mot = stringResource(content.mot),
             dessus = content.dessus?.let { stringResource(it) },
             dessous = content.dessous,
+            diametre = if (compact) 200.dp else 248.dp,
         )
         snapshot.transport?.let { transport ->
             Sceau(
@@ -270,6 +293,8 @@ private fun StatusHalo(snapshot: ListenSnapshot, now: Long, filter: AlertFilter?
         }
     }
 }
+
+private val SMALL_SCREEN = 800.dp
 
 /** « Pénombre · 21,5 °C · 87 % », selon les capteurs du téléphone bébé. */
 @Composable
@@ -391,7 +416,7 @@ private fun TalkButton(talking: Boolean) {
     ParlerRond(
         parle = talking,
         label = label,
-        modifier = Modifier.padding(vertical = 8.dp),
+        modifier = Modifier.padding(top = 4.dp),
         rondModifier = Modifier
             .semantics {
                 role = Role.Button
@@ -403,19 +428,12 @@ private fun TalkButton(talking: Boolean) {
                     true
                 }
             }
-            .pointerInput(granted) {
-                detectTapGestures(
-                    onPress = {
-                        if (!granted) {
-                            launcher.launch(Manifest.permission.RECORD_AUDIO)
-                            return@detectTapGestures
-                        }
-                        ParentListenState.request(ParentRequest.Talk(true))
-                        tryAwaitRelease()
-                        ParentListenState.request(ParentRequest.Talk(false))
-                    },
-                )
-            },
+            .appuiMaintenu(
+                onAppui = {
+                    if (granted) ParentListenState.request(ParentRequest.Talk(true)) else launcher.launch(Manifest.permission.RECORD_AUDIO)
+                },
+                onRelache = { ParentListenState.request(ParentRequest.Talk(false)) },
+            ),
     )
 }
 
@@ -475,7 +493,7 @@ private fun NightModeOverlay(snapshot: ListenSnapshot, now: Long, onExit: () -> 
         Box(Modifier.fillMaxSize().background(colors.noirVeille).clickable(onClick = onExit), contentAlignment = Alignment.Center) {
             Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 Text(snapshot.babyName.orEmpty(), color = dim, style = MaterialTheme.typography.titleSmall)
-                Halo(etat = content.etat, mot = stringResource(content.mot), dessous = content.dessous, diametre = 168.dp, attenue = true)
+                Halo(etat = content.etat, mot = stringResource(content.mot), dessous = content.dessous, attenue = true)
                 if (!level.isStale(now)) {
                     LevelMeter(level, stringResource(R.string.parent_noise_title), Modifier.padding(horizontal = 32.dp), showHistory = false, calm = dim, alert = colors.ambre.copy(alpha = 0.6f), track = colors.encre.copy(alpha = 0.08f), marker = dim)
                 }

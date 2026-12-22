@@ -7,6 +7,7 @@
     <string name="role_parent">Il reste avec moi</string>
     <string name="role_parent_desc">Il reçoit les alertes et permet d\'écouter.</string>
     <string name="role_change">Changer de rôle</string>
+    <string name="role_change_title">Changer de rôle ?</string>
     <string name="role_change_confirm">La surveillance ou l\'écoute en cours sera arrêtée. Les appairages sont conservés.</string>
     <string name="role_cancel">Annuler</string>
     <string name="role_footer">Le son et l\'image restent entre vos téléphones, chiffrés de bout en bout. Vous pourrez changer de rôle plus tard.</string>

@@ -36,9 +36,9 @@ Babyphone parle comme un proche qui veille : phrases courtes, verbes simples, vo
 | Autorisez l'activité en arrière-plan pour ne manquer aucune alerte. | Optimisation de batterie détectée. |
 | Il reste dans la chambre | Mode émetteur |
 
-- Un bouton dit ce qu'il fait, et le même mot suit toute l'action : « Appairer un parent » → « Appairage en cours… » → « Léa est appairée ».
+- Un bouton dit ce qu'il fait, et le même mot suit toute l'action : « Ajouter un parent » → « Appairage en cours… » → « Léa est appairée ».
 - Une erreur dit ce qui se passe et comment le régler, sans s'excuser.
-- Un écran vide invite à agir : « Aucun parent pour l'instant : touchez Appairer un parent. »
+- Un écran vide invite à agir : « Aucun parent pour l'instant : touchez Ajouter un parent. »
 - Heures au format 24 h (`03:47`), durées en clair (`2 h 14`, `42 s`), espace insécable avant `%` et les unités.
 
 ## Fondations visuelles
@@ -50,11 +50,11 @@ Deux thèmes, mêmes noms de jetons :
 - **Nuit** (par défaut) : `fond` #120F1C, une encre violette, plus douce qu'un noir neutre ; `surface` #1C1829 pour les cartes ; texte `encre` #F2EADC, une crème lunaire.
 - **Jour** (téléphone parent en journée) : `fond` #F2EFF6, une brume lavande ; cartes blanches ; texte #1D1830.
 
-Le thème suit le réglage du système. Le téléphone bébé reste en Nuit quoi qu'il arrive : il vit dans la chambre. Tous les textes atteignent 4,5:1 sur leur fond dans les deux thèmes ; l'encre-douce reste au-dessus de 5,5:1.
+Sur le téléphone parent, le thème passe en Nuit de 20 h à 7 h, et à toute heure si le téléphone est en mode sombre ; un réglage permet de rester en Nuit ou de suivre le téléphone. Le mode nuit (écran noir) emploie toujours les couleurs du thème Nuit. Le téléphone bébé reste en Nuit quoi qu'il arrive : il vit dans la chambre. Tous les textes atteignent 4,5:1 sur leur fond dans les deux thèmes ; l'encre-douce reste au-dessus de 5,5:1.
 
 ### Typographie
 
-- **Fraunces Soft** (`affichage`) : un serif aux terminaisons arrondies (axe SOFT au maximum). Il porte la chaleur de l'histoire du soir sans tomber dans l'enfantin. Réservé au mot d'état du halo, aux titres d'écran et de carte, aux grands chiffres du journal.
+- **Fraunces Soft** (`affichage`) : un serif aux terminaisons arrondies (axe SOFT au maximum). Il porte la chaleur de l'histoire du soir sans tomber dans l'enfantin. Le mot du halo tient sur une seule ligne, jamais coupé : sa taille s'ajuste au disque. Réservé au mot d'état du halo, aux titres d'écran et de carte, aux grands chiffres du journal.
 - **Atkinson Hyperlegible Next** (`texte`) : dessiné pour les lecteurs malvoyants, chaque lettre est impossible à confondre (zéro pointé, I et l distincts). C'est exactement ce qu'il faut à quelqu'un qui lit sans lunettes, les yeux à demi fermés, luminosité au minimum. Tout le reste de l'interface.
 - Texte courant à 16 px minimum, aides à 13 px. Chiffres tabulaires pour les heures, durées et pourcentages : ils ne doivent pas danser quand ils changent.
 - Les deux polices sont sous licence OFL et embarquées dans l'APK (aucun téléchargement Google), en sous-ensembles latins.
@@ -71,7 +71,7 @@ Pas d'ombres portées. L'élévation se dit par la teinte (`fond` → `surface` 
 
 ### Mouvement
 
-Un seul mouvement permanent : la **respiration du halo**. Lente (5 s) quand c'est calme, rapide (1,4 s) pendant les pleurs. Le reste ne bouge qu'en réponse à un geste (interrupteur, bouton parler qui rayonne pendant l'appui). Tout s'arrête si le système demande de réduire les animations.
+Un seul mouvement permanent : la **respiration du halo**. Lente (5 s) quand c'est calme, rapide (1,4 s) pendant les pleurs. Le reste ne bouge qu'en réponse à un geste (interrupteur, bouton parler qui rayonne pendant l'appui). Tout s'arrête si le système demande de réduire les animations. « Maintenir pour parler » suit le doigt : il peut glisser hors du bouton sans couper la parole.
 
 ### Iconographie
 
@@ -89,14 +89,14 @@ Un jeu d'icônes maison : grille de 24, trait de 1,8, extrémités et angles arr
 
 ## Structure des écrans
 
-L'ordre est toujours le même, du plus urgent au plus rare :
+L'ordre est toujours le même, du plus urgent au plus rare. L'état et les gestes de la nuit tiennent sans défiler sur un écran de 360 × 740 :
 
 1. **État** : le halo (parent) ou l'écran de veille noir (bébé).
 2. **Gestes de la nuit** : parler, veilleuse, berceuse, vidéo.
 3. **Ce qui demande attention** : bandeaux.
 4. **Réglages et journal**, plus bas, dans des cartes.
 
-Le **mode nuit** du parent et la **veille** du téléphone bébé sont des écrans noirs purs : seuls restent le nom de la chambre, l'état et une jauge, en encre à 40 %. Un appui rend l'écran normal.
+Le **mode nuit** du parent et la **veille** du téléphone bébé sont des écrans noirs purs : seuls restent le nom de la chambre, l'état et une jauge, en encre à 40 %. « Pleurs » et « Injoignable » gardent leur pleine intensité : il faut les voir de loin. Un appui rend l'écran normal.
 
 ## Dans l'app Android
 
