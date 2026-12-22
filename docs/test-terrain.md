@@ -46,8 +46,13 @@ Pour chaque réglage de sensibilité (faible, moyenne, élevée), téléphone b�
 - [ ] Vidéo de nuit dans la chambre (lumière éteinte, veilleuse allumée) : noter la lisibilité.
 - [ ] « Maintenir pour parler » : la voix sort sur le téléphone bébé, sans écho chez le parent ; l'indicateur micro d'Android s'éteint au relâchement.
 - [ ] Veilleuse depuis le parent : s'allume si l'application est ouverte sur le téléphone bébé ; sinon le parent voit l'avertissement. Un appui sur l'écran du bébé l'éteint.
-- [ ] Berceuse depuis le parent et depuis le bébé : démarre, minuterie respectée, fondu final ; la détection reprend ensuite.
-- [ ] Pendant la berceuse, et pendant qu'un parent parle : halo « En pause » chez chaque parent, jamais « Calme ». Ensuite « Calme depuis » repart de zéro.
+- [ ] Berceuse depuis le parent et depuis le bébé : démarre, minuterie respectée, fondu final.
+- [ ] Pendant qu'un parent parle : halo « En pause » chez les autres parents, jamais « Calme ».
+- [ ] Chaque ambiance 10 minutes, volume habituel, chambre silencieuse : aucune alerte. Noter le modèle du téléphone bébé si une alerte arrive.
+- [ ] Pendant une mélodie puis pendant un bruit rose, vidéo de pleurs à 1,5 m : alerte « Pleurs » en moins de 15 s.
+- [ ] Berceuse lancée pendant la vidéo de pleurs : les alertes continuent.
+- [ ] Pendant une mélodie : monter le volume avec les touches du téléphone bébé, puis lancer « Écouter » sur le parent. Aucune fausse alerte.
+- [ ] Bruit blanc au volume maximum : « En pause · berceuse trop forte » chez le parent en moins de 30 s ; volume baissé, « Calme » revient.
 
 ## 5. À distance (NAS)
 

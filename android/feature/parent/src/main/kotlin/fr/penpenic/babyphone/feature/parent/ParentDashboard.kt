@@ -214,7 +214,7 @@ private fun haloContent(snapshot: ListenSnapshot, now: Long): HaloContent {
             AlertPayload.KIND_MOTION -> HaloContent(HaloEtat.BRUIT, R.string.parent_halo_motion, dessus, ago)
             // Détection en pause : « Calme » serait une promesse que personne ne vérifie.
             null -> if (snapshot.baby?.isPaused() == true) {
-                HaloContent(HaloEtat.PAUSE, R.string.parent_halo_paused, dessus, pauseReason(snapshot.baby))
+                HaloContent(HaloEtat.PAUSE, R.string.parent_halo_paused, dessus, stringResource(if (lullabyMasks(snapshot)) R.string.parent_halo_lullaby else R.string.parent_halo_talking))
             } else {
                 HaloContent(HaloEtat.CALME, R.string.parent_halo_calm, dessus, calmSince(snapshot)?.let { stringResource(R.string.parent_halo_since, formatSince(now - it)) })
             }
@@ -223,13 +223,9 @@ private fun haloContent(snapshot: ListenSnapshot, now: Long): HaloContent {
     }
 }
 
-/** Sous « En pause » : l'heure de reprise pendant une berceuse, sinon un parent est en train de parler. */
-@Composable
-private fun pauseReason(baby: BabyStatus): String {
-    if (baby.lullaby == null) return stringResource(R.string.parent_halo_talking)
-    val until = baby.lullabyEndsAtMillis ?: return stringResource(R.string.parent_halo_lullaby)
-    return stringResource(R.string.parent_halo_resumes, DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(until)))
-}
+/** La berceuse couvre les pleurs (ou le téléphone bébé, pas à jour, ne sait pas écouter pendant ce temps). */
+private fun lullabyMasks(snapshot: ListenSnapshot): Boolean =
+    snapshot.baby?.lullaby != null && snapshot.baby.isPaused() && !snapshot.talking
 
 @Composable
 private fun StatusHalo(snapshot: ListenSnapshot, now: Long, filter: AlertFilter?) {
@@ -252,7 +248,12 @@ private fun StatusHalo(snapshot: ListenSnapshot, now: Long, filter: AlertFilter?
             )
         }
         snapshot.baby?.let { RoomLine(it) }
-        if (snapshot.transport != null && snapshot.baby?.lullaby != null) Aide(stringResource(R.string.parent_detection_paused), textAlign = TextAlign.Center)
+        if (snapshot.transport != null && snapshot.baby?.lullaby != null) {
+            Aide(
+                stringResource(if (lullabyMasks(snapshot)) R.string.parent_lullaby_masks else R.string.parent_lullaby_detecting),
+                textAlign = TextAlign.Center,
+            )
+        }
         // Le filtre actif, pour qu'un parent réglé sur « pleurs » ne croie pas être prévenu de tout bruit.
         // Pas pendant une pause : la ligne promettrait des alertes qui ne peuvent pas arriver.
         filter?.takeIf { it == AlertFilter.NONE || snapshot.baby?.isPaused() != true }?.let {

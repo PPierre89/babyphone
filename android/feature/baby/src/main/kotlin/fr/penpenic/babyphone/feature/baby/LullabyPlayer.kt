@@ -1,8 +1,11 @@
 package fr.penpenic.babyphone.feature.baby
 
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
+import fr.penpenic.babyphone.core.detection.SoundDetector
 import fr.penpenic.babyphone.core.media.SoundSynth
 import fr.penpenic.babyphone.core.media.Soundscape
 import kotlinx.coroutines.CoroutineScope
@@ -15,13 +18,22 @@ import kotlinx.coroutines.launch
 /**
  * Joue une ambiance sonore sur le haut-parleur du téléphone bébé, avec minuterie et fondu de 10 s.
  * Le son est synthétisé en continu : aucun fichier, rien à télécharger.
+ *
+ * Tout ce qui est joué est aussi donné au [detector], qui le retire de ce qu'entend le micro : la détection des
+ * pleurs continue pendant la berceuse.
  */
-internal class LullabyPlayer(private val scope: CoroutineScope, private val onFinished: () -> Unit) {
+internal class LullabyPlayer(
+    context: Context,
+    private val scope: CoroutineScope,
+    private val detector: SoundDetector,
+    private val onFinished: () -> Unit,
+) {
+    private val audio = context.getSystemService(AudioManager::class.java)
     private var job: Job? = null
 
     /**
      * Change à chaque lecture ou arrêt : une berceuse qui se termine juste après qu'on en a lancé une autre
-     * ne doit pas annoncer la fin (la nouvelle serait affichée arrêtée et la détection reprendrait pendant le son).
+     * ne doit pas annoncer la fin (la nouvelle serait affichée arrêtée).
      */
     @Volatile
     private var generation = 0
@@ -44,7 +56,11 @@ internal class LullabyPlayer(private val scope: CoroutineScope, private val onFi
                 .build()
             val chunk = ShortArray(SAMPLE_RATE / 10)
             var finished = false
+            var chunks = 0
+            var underruns = 0
+            var output: Output? = null
             try {
+                detector.captureInterrupted() // nouvelle piste, nouveau retard entre le haut-parleur et le micro
                 track.play()
                 while (currentCoroutineContext().isActive) {
                     val remaining = endAt - System.currentTimeMillis()
@@ -54,6 +70,17 @@ internal class LullabyPlayer(private val scope: CoroutineScope, private val onFi
                     }
                     synth.volume = if (remaining < FADE_MS) volume * remaining / FADE_MS else volume
                     synth.render(chunk)
+                    if (chunks++ % CHUNKS_PER_CHECK == 0) {
+                        val current = Output(audio.getStreamVolume(AudioManager.STREAM_MUSIC), track.routedDevice?.id)
+                        if (output != null && current != output) detector.playbackChanged()
+                        output = current
+                        if (track.underrunCount > underruns) {
+                            underruns = track.underrunCount
+                            detector.captureInterrupted()
+                        }
+                    }
+                    if (generation != mine) break
+                    detector.playback(chunk, SAMPLE_RATE)
                     track.write(chunk, 0, chunk.size)
                 }
             } finally {
@@ -70,8 +97,12 @@ internal class LullabyPlayer(private val scope: CoroutineScope, private val onFi
         job = null
     }
 
+    /** Volume du téléphone et haut-parleur (ou enceinte) utilisé : s'ils changent, le micro n'entend plus la même berceuse. */
+    private data class Output(val volume: Int, val device: Int?)
+
     companion object {
         private const val SAMPLE_RATE = 22_050
+        private const val CHUNKS_PER_CHECK = 10 // une fois par seconde
         private const val FADE_MS = 10_000L
     }
 }

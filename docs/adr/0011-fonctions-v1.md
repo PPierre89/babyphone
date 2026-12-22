@@ -11,7 +11,7 @@
 
 **Veilleuse.** Lumière plein écran sur le téléphone bébé (ambre par défaut, la couleur qui perturbe le moins le sommeil), luminosité réglable, pilotable par le parent. Android interdit d'afficher une activité depuis l'arrière-plan : la veilleuse n'apparaît que si l'application est ouverte sur le téléphone bébé, et le parent en est informé (`screenVisible`).
 
-**Berceuses et bruits apaisants.** Synthétisés sur le téléphone (bruits blanc, rose, brun, vagues, battements de cœur, quatre mélodies traditionnelles du domaine public) : aucun fichier audio, aucun téléchargement, aucun droit d'auteur. Minuterie avec fondu de 10 s. La détection est en pause pendant la lecture.
+**Berceuses et bruits apaisants.** Synthétisés sur le téléphone (bruits blanc, rose, brun, vagues, battements de cœur, quatre mélodies traditionnelles du domaine public) : aucun fichier audio, aucun téléchargement, aucun droit d'auteur. Minuterie avec fondu de 10 s. La détection est en pause pendant la lecture (elle continue depuis l'[ADR 0018](0018-detection-pendant-berceuse.md)).
 
 ## Conséquences
 

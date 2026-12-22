@@ -40,6 +40,7 @@ import fr.penpenic.babyphone.core.data.Sensitivity
 import fr.penpenic.babyphone.core.detection.LoudnessDetector
 import fr.penpenic.babyphone.core.detection.MotionDetector
 import fr.penpenic.babyphone.core.ui.SoundLevel
+import fr.penpenic.babyphone.core.detection.CaptureGaps
 import fr.penpenic.babyphone.core.detection.SoundDetector
 import fr.penpenic.babyphone.core.detection.SoundKind
 import fr.penpenic.babyphone.core.media.EngineRole
@@ -115,6 +116,11 @@ class BabyMonitorService : LifecycleService() {
     private val store by lazy { BabyphoneStore.get(this) }
     private val identity by lazy { AndroidDeviceKeyStore.get(this) }
     private val detector = SoundDetector()
+    private val captureGaps = CaptureGaps()
+
+    /** Depuis quand la berceuse empêche de juger ce qu'entend le micro (horloge monotone, ms), ou null. */
+    @Volatile
+    private var blindSince: Long? = null
     private val motionDetector = MotionDetector()
     private var motionSink: VideoSink? = null
     private var motionActive = false
@@ -213,7 +219,7 @@ class BabyMonitorService : LifecycleService() {
             started = true
             acquireLocks()
             sensors.start()
-            lullaby = LullabyPlayer(lifecycleScope) { lifecycleScope.launch(serial) { onLullabyStopped() } }
+            lullaby = LullabyPlayer(this, lifecycleScope, detector) { lifecycleScope.launch(serial) { onLullabyStopped() } }
             lifecycleScope.launch(serial) { startMonitoring() }
         }
         when (intent?.action) {
@@ -259,7 +265,7 @@ class BabyMonitorService : LifecycleService() {
         // Haut-parleur coupé : ce téléphone ne joue le son reçu que pendant qu'un parent parle (pas d'écho).
         engine = WebRtcEngine(this, EngineRole.BABY) { pcm, rate ->
             lastWebRtcSamplesAt = SystemClock.elapsedRealtime()
-            analyse(pcm, rate)
+            analyse(pcm, rate, MicSource.WEBRTC)
         }.also { it.setSpeakerMuted(true) }
         startLocalCapture()
         lifecycleScope.launch(serial) {
@@ -689,7 +695,6 @@ class BabyMonitorService : LifecycleService() {
                     val minutes = (command.minutes ?: 30).coerceIn(1, 240)
                     lullaby?.play(scape, minutes, (command.volume ?: 0.6).coerceIn(0.05, 1.0))
                     BabyMonitorState.update { it.copy(lullaby = scape, lullabyEndsAtMillis = System.currentTimeMillis() + minutes * 60_000L) }
-                    updateDetectionPause()
                 }
             }
             CommandPayload.TALK -> if (from != null) setTalking(from, command.on == true)
@@ -730,7 +735,6 @@ class BabyMonitorService : LifecycleService() {
 
     private fun onLullabyStopped() {
         BabyMonitorState.update { it.copy(lullaby = null, lullabyEndsAtMillis = null) }
-        updateDetectionPause()
         broadcastStatus()
     }
 
@@ -763,19 +767,17 @@ class BabyMonitorService : LifecycleService() {
         engine?.setSpeakerMuted(!talking)
         microphone?.setEnabled(!talking)
         BabyMonitorState.update { it.copy(parentTalking = talking) }
-        updateDetectionPause()
-    }
-
-    private fun updateDetectionPause() {
-        val pause = talkers.isNotEmpty() || BabyMonitorState.snapshot.value.lullaby != null
-        if (detector.paused && !pause) detector.reset()
-        detector.paused = pause
+        if (detector.paused && !talking) detector.reset()
+        detector.paused = talking
     }
 
     // --- Détection ---
 
-    private fun analyse(pcm: ShortArray, sampleRate: Int) {
+    private enum class MicSource { LOCAL, WEBRTC }
+
+    private fun analyse(pcm: ShortArray, sampleRate: Int, source: MicSource) {
         val now = System.currentTimeMillis()
+        if (captureGaps.onFrame(source, pcm.size, sampleRate, SystemClock.elapsedRealtime())) detector.captureInterrupted()
         val frameLevel = LoudnessDetector.levelDbfs(pcm)
         var due: Double? = null
         synchronized(levelLock) {
@@ -787,17 +789,33 @@ class BabyMonitorService : LifecycleService() {
             }
         }
         due?.let { peak ->
-            val threshold = detector.thresholdDbfs
+            val threshold = detector.shownThresholdDbfs
             BabyMonitorState.onLevel(peak, threshold, now)
             if (hasLevelSubscribers) {
                 val message = LevelPayload(Math.round(peak * 10) / 10.0, Math.round(threshold * 10) / 10.0).toMessage()
                 lifecycleScope.launch(serial) { levelSubscribers.forEach { links[it]?.send(message) } }
             }
         }
-        val detection = detector.process(pcm, sampleRate) ?: return
+        val detection = detector.process(pcm, sampleRate)
+        updateBlind()
+        if (detection == null) return
         BabyMonitorState.update { it.copy(lastDetectionAtMillis = now, lastDetectionKind = detection.kind) }
         val kind = if (detection.kind == SoundKind.CRY) AlertPayload.KIND_CRY else AlertPayload.KIND_NOISE
         lifecycleScope.launch(serial) { broadcast(AlertPayload(kind, detection.levelDbfs, now).toMessage()) }
+    }
+
+    /**
+     * Dit aux parents et à l'écran quand une berceuse trop forte couvre les pleurs. Les quelques secondes de réglage,
+     * au début d'une berceuse ou après un changement de volume, ne sont pas annoncées.
+     */
+    private fun updateBlind() {
+        val now = SystemClock.elapsedRealtime()
+        val since = if (detector.blind && !detector.paused) blindSince ?: now else null
+        blindSince = since
+        val masked = since != null && now - since >= BLIND_NOTICE_MS
+        if (masked == BabyMonitorState.snapshot.value.lullabyTooLoud) return
+        BabyMonitorState.update { it.copy(lullabyTooLoud = masked) }
+        lifecycleScope.launch(serial) { broadcastStatus() }
     }
 
     // --- Capture locale (aucun parent à l'écoute) ---
@@ -853,7 +871,7 @@ class BabyMonitorService : LifecycleService() {
                 }
                 // WebRTC fournit déjà le son de la chambre : on ne l'analyse pas deux fois.
                 if (SystemClock.elapsedRealtime() - lastWebRtcSamplesAt < WEBRTC_FRESH_MS) continue
-                analyse(if (read == frame.size) frame else frame.copyOf(read), LOCAL_SAMPLE_RATE)
+                analyse(if (read == frame.size) frame else frame.copyOf(read), LOCAL_SAMPLE_RATE, MicSource.LOCAL)
             }
         } catch (e: IllegalStateException) {
             // Enregistreur inutilisable (micro occupé) : nouvel essai dans un instant.
@@ -911,7 +929,7 @@ class BabyMonitorService : LifecycleService() {
             lullabyEndsAtMillis = snapshot.lullabyEndsAtMillis,
             nightLight = snapshot.nightLight != null,
             screenVisible = BabyMonitorState.screenVisible.value,
-            detectionPaused = detector.paused,
+            detectionPaused = detector.paused || snapshot.lullabyTooLoud,
             sensitivity = config?.sensitivity?.name,
             camera = camera != null,
             motion = motionActive,
@@ -1016,6 +1034,7 @@ class BabyMonitorService : LifecycleService() {
         private const val LOCAL_CAPTURE_RETRY_MS = 1_000L
         private const val EMPTY_READ_PAUSE_MS = 20L
         private const val TALK_MAX_MS = 5 * 60_000L
+        private const val BLIND_NOTICE_MS = 10_000L
         private const val PAIRING_REQUEST_TIMEOUT_MS = 15_000L
         private const val PAIRING_PREFIX = "pairing:"
         private const val MAX_PAIRING_FAILURES = 5

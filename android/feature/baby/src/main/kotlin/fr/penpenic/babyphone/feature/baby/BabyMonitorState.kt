@@ -42,6 +42,8 @@ data class BabySnapshot(
     val pairingError: String? = null,
     val lullaby: Soundscape? = null,
     val lullabyEndsAtMillis: Long? = null,
+    /** La berceuse couvre les pleurs : la détection ne peut rien garantir. */
+    val lullabyTooLoud: Boolean = false,
     val nightLight: NightLight? = null,
     val remote: RemoteStatus = RemoteStatus.DISABLED,
     val remoteDetail: String? = null,
