@@ -59,7 +59,7 @@ Pour chaque réglage de sensibilité (faible, moyenne, élevée), téléphone b�
 - [ ] Ré-appairer le parent (pour qu'il reçoive l'adresse du NAS).
 - [ ] Parent en 4G (Wi-Fi coupé) : « Écouter » → chemin « À distance… » en moins de 10 s ; noter si c'est direct ou via le relais.
 - [ ] Alerte reçue en 4G, en veille, écran éteint, 30 minutes après le début.
-- [ ] Parent en 4G, heure du téléphone parent décalée de 5 minutes à la main : jamais « Calme », bandeau « Les deux téléphones ne sont pas à la même heure », notification après 30 s environ. Heure automatique remise : la liaison revient seule.
+- [ ] Parent en 4G, heure du téléphone parent décalée de 5 minutes à la main : jamais « Calme », bandeau « Les deux téléphones ne sont pas à la même heure », notification en une minute environ. Heure automatique remise : la liaison revient seule.
 - [ ] Retirer le parent côté bébé : l'écoute à distance s'arrête immédiatement et ne reprend pas.
 
 ## 6. Sécurité
