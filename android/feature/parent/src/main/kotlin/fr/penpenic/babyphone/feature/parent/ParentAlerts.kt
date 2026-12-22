@@ -17,7 +17,7 @@ import androidx.core.net.toUri
  * - le son joue sur le volume « alarme », qui n'est pas coupé par le mode silencieux ou vibreur ;
  * - catégorie alarme, qui passe le mode Ne pas déranger quand les alarmes y sont autorisées (réglage par défaut),
  *   et partout si l'utilisateur a donné l'accès au mode Ne pas déranger ;
- * - affichage plein écran pour les pleurs et la perte de liaison : l'écran s'allume même verrouillé.
+ * - écran d'alerte pour les pleurs et les pannes ([AlertActivity]) : il s'allume même téléphone verrouillé.
  */
 internal object ParentAlerts {
     /** Nouveau canal : le son d'un canal existant ne peut plus être changé par l'application. */
@@ -48,10 +48,20 @@ internal object ParentAlerts {
     }
 
     /**
-     * @param urgent pleurs ou perte de liaison : affichage plein écran (si Android l'autorise) en plus de la notification.
-     * @param action bouton facultatif (« Écouter »).
+     * @param screen écran d'alerte à afficher par-dessus le verrouillage (si Android l'autorise), en plus de la
+     *   notification ; `null` pour ce qui peut attendre le matin.
+     * @param action bouton facultatif (« Écouter », « J'ai vu »).
+     * @param dismissed envoyé quand l'utilisateur balaie la notification.
      */
-    fun post(context: Context, id: Int, title: String, text: String, urgent: Boolean, action: Pair<String, PendingIntent>? = null) {
+    fun post(
+        context: Context,
+        id: Int,
+        title: String,
+        text: String,
+        screen: PendingIntent?,
+        action: Pair<String, PendingIntent>? = null,
+        dismissed: PendingIntent? = null,
+    ) {
         val manager = ensureChannel(context)
         val open = context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
             PendingIntent.getActivity(context, id, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -65,7 +75,13 @@ internal object ParentAlerts {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(open)
             .setAutoCancel(true)
-        if (urgent && open != null && fullScreenAllowed(context)) builder.setFullScreenIntent(open, true)
+            .setDeleteIntent(dismissed)
+        if (screen != null) {
+            if (fullScreenAllowed(context)) builder.setFullScreenIntent(screen, true)
+            // Android n'ouvre l'écran d'alerte que pour une nouvelle notification, pas pour une mise à jour : sans ce
+            // retrait, les alertes suivantes sonnaient écran noir.
+            manager.cancel(id)
+        }
         action?.let { (label, intent) -> builder.addAction(0, label, intent) }
         manager.notify(id, builder.build())
     }
@@ -76,7 +92,7 @@ internal object ParentAlerts {
         TEST_NOTIFICATION_ID,
         context.getString(R.string.parent_alert_test_title),
         context.getString(R.string.parent_alert_test_text),
-        urgent = true,
+        screen = AlertActivity.intent(context, AlertKind.TEST, TEST_NOTIFICATION_ID, babyId = null, mode = null),
     )
 
     /**

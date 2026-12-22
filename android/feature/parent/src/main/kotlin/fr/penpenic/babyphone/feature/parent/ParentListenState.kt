@@ -59,7 +59,18 @@ data class ListenSnapshot(
     val watchedSinceMillis: Long? = null,
     /** À distance, les messages du bébé sont refusés parce que les deux horloges diffèrent (ms, positif s'il avance). */
     val clockSkewMs: Long? = null,
+    /** Le parent a répondu « J'ai vu » à la panne en cours : l'alarme ne sonne plus que pour un rappel. */
+    val alarmSeen: Boolean = false,
 )
+
+/** Panne qui empêche toute alerte de pleurs, et que l'application fait sonner jusqu'à « J'ai vu ». */
+internal enum class Outage { UNREACHABLE, MIC }
+
+internal fun ListenSnapshot.outage(): Outage? = when {
+    status == ListenStatus.UNREACHABLE -> Outage.UNREACHABLE
+    baby?.micLost == true && (status == ListenStatus.WATCHING || status == ListenStatus.LISTENING) -> Outage.MIC
+    else -> null
+}
 
 /** La détection est en pause (un parent parle, ou une berceuse trop forte couvre les pleurs) : le téléphone bébé n'enverra aucune alerte de bruit. */
 internal fun BabyStatus.isPaused(): Boolean = detectionPaused

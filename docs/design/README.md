@@ -98,6 +98,8 @@ L'ordre est toujours le même, du plus urgent au plus rare. L'état et les geste
 
 Le **mode nuit** du parent et la **veille** du téléphone bébé sont des écrans noirs purs : seuls restent le nom de la chambre, l'état et une jauge, en encre à 40 %. « Pleurs » et « Injoignable » gardent leur pleine intensité : il faut les voir de loin. Un appui rend l'écran normal.
 
+L'**écran d'alerte** s'affiche par-dessus le verrouillage : fond noir, thème Nuit à toute heure, le halo en direct et deux grands boutons au plus. Il se lit à demi réveillé : pas de réglage, pas de détail. En paysage, les boutons passent à droite du halo.
+
 ## Dans l'app Android
 
 Le thème vit dans le module `core:ui` (`fr.penpenic.babyphone.core.ui.theme`) : `BabyphoneTheme`, `BabyphoneColors` (mêmes noms que ces jetons, en camelCase : `ambreVoile`, `encreDouce`…), `BabyphoneType`, `BabyphoneShapes`, et les composants `Halo`, `Horizon`, `ParlerButton`, `ActionRonde`, `Puces`, `Reglage`, `Carte`, `Bandeau`, `Sceau`. Les écrans des modules `feature:*` n'emploient aucune couleur en dur : ils passent par ces jetons.

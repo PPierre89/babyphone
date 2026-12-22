@@ -69,6 +69,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -127,6 +128,10 @@ class ParentListenService : LifecycleService() {
     private val alerts = AlertDeduplicator()
     private var batteryWarned = false
 
+    /** Pannes en cours, et quand les faire sonner : seulement sur le fil [serial]. */
+    private val lostAlarm = OutageAlarm()
+    private val micAlarm = OutageAlarm()
+
     /** Périodes réellement surveillées, pour « Calme depuis… » : seulement sur le fil [serial]. */
     private var watch = WatchClock()
 
@@ -138,6 +143,11 @@ class ParentListenService : LifecycleService() {
         when (intent?.action) {
             ACTION_STOP -> {
                 stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_SEEN -> {
+                cancelOutageAlarms()
+                if (loop?.isActive == true) lifecycleScope.launch(serial) { acknowledgeOutages() } else stopSelf()
                 return START_NOT_STICKY
             }
             ACTION_LISTEN_NOW -> if (loop?.isActive == true) {
@@ -159,7 +169,13 @@ class ParentListenService : LifecycleService() {
         if (!startInForeground(mode)) {
             // Relancé par le système en arrière-plan, sans exemption de batterie : Android refuse. L'exception arrêtait
             // l'application sans un mot, et le parent dormait sans babyphone. Il faut le réveiller pour le lui dire.
-            ParentAlerts.post(this, STOPPED_NOTIFICATION_ID, getString(R.string.parent_stopped_title), getString(R.string.parent_stopped_text), urgent = true)
+            ParentAlerts.post(
+                this, STOPPED_NOTIFICATION_ID, getString(R.string.parent_stopped_title), getString(R.string.parent_stopped_text),
+                screen = AlertActivity.intent(this, AlertKind.STOPPED, STOPPED_NOTIFICATION_ID, babyId, mode),
+                action = getString(R.string.parent_restart) to PendingIntent.getForegroundService(
+                    this, 4, startIntent(this, babyId, mode), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                ),
+            )
             stopSelf()
             return START_NOT_STICKY
         }
@@ -182,9 +198,11 @@ class ParentListenService : LifecycleService() {
                 journalBaby = baby.id
             }
             launch {
-                store.config.map { it.alertFilter }.distinctUntilChanged().collect { filter ->
-                    getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, ongoingNotification(mode, filter))
-                }
+                combine(store.config.map { it.alertFilter }, ParentListenState.snapshot.map { it.outage() }) { filter, outage -> filter to outage }
+                    .distinctUntilChanged()
+                    .collect { (filter, outage) ->
+                        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, ongoingNotification(mode, filter, outage))
+                    }
             }
             listenForever(baby)
         }
@@ -209,10 +227,7 @@ class ParentListenService : LifecycleService() {
             mic?.dispose()
             audio?.dispose()
         }
-        getSystemService(NotificationManager::class.java).apply {
-            cancel(LOST_NOTIFICATION_ID)
-            cancel(MIC_NOTIFICATION_ID)
-        }
+        cancelOutageAlarms()
         ParentListenState.reset()
         super.onDestroy()
     }
@@ -246,7 +261,9 @@ class ParentListenService : LifecycleService() {
                         reportedLost = false
                         journal.record(JournalKind.BACK, baby.id)
                     }
+                    lostAlarm.over()
                     getSystemService(NotificationManager::class.java).cancel(LOST_NOTIFICATION_ID)
+                    publishSeen()
                 }
             }
             if (lostAt != null) heardAt = lostAt
@@ -268,7 +285,7 @@ class ParentListenService : LifecycleService() {
             if (unreachable) {
                 if (!reportedLost) journal.record(JournalKind.LOST, baby.id)
                 reportedLost = true
-                notifyLost()
+                if (lostAlarm.shouldRing(now)) notifyLost()
             }
             delay(BACKOFF_MS[minOf(attempt++, BACKOFF_MS.lastIndex)])
         }
@@ -621,11 +638,16 @@ class ParentListenService : LifecycleService() {
             watch.watching(now)
         }
         ParentListenState.update { it.copy(baby = status, watchedSinceMillis = watchedSince) }
-        if (status.micLost && before?.micLost != true) {
-            ParentListenState.clearLevel() // la dernière mesure ne dit plus rien de la chambre
-            notify(MIC_NOTIFICATION_ID, getString(R.string.parent_mic_lost_title), getString(R.string.parent_mic_lost_text), listenAction = false, urgent = true)
-        } else if (!status.micLost && before?.micLost != false) {
+        if (status.micLost) {
+            if (before?.micLost != true) ParentListenState.clearLevel() // la dernière mesure ne dit plus rien de la chambre
+            // L'état revient toutes les 30 s : il cadence aussi l'alarme.
+            if (micAlarm.shouldRing(SystemClock.elapsedRealtime())) {
+                notifyOutage(MIC_NOTIFICATION_ID, getString(R.string.parent_mic_lost_title), getString(R.string.parent_mic_lost_text))
+            }
+        } else if (before?.micLost != false) {
+            micAlarm.over()
             getSystemService(NotificationManager::class.java).cancel(MIC_NOTIFICATION_ID)
+            publishSeen()
         }
         LanAddress.parse(status.lan)?.let { lan ->
             val baby = ParentListenState.snapshot.value.babyId?.let { store.current().device(it) }
@@ -643,7 +665,7 @@ class ParentListenService : LifecycleService() {
         if (battery <= LOW_BATTERY && status.charging == false && !batteryWarned) {
             batteryWarned = true
             journalBaby?.let { journal.record(JournalKind.BATTERY, it, "$battery %") }
-            notify(BATTERY_NOTIFICATION_ID, getString(R.string.parent_battery_title), getString(R.string.parent_battery_text, battery), listenAction = false)
+            notify(BATTERY_NOTIFICATION_ID, getString(R.string.parent_battery_title), getString(R.string.parent_battery_text, battery))
         } else if (battery > LOW_BATTERY + 5 || status.charging == true) {
             batteryWarned = false
         }
@@ -672,6 +694,15 @@ class ParentListenService : LifecycleService() {
         if (!notify) return
         val name = ParentListenState.snapshot.value.babyName.orEmpty()
         val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(receivedAt))
+        val current = ParentListenState.snapshot.value
+        val listen = PendingIntent.getService(
+            this, 1,
+            Intent(this, ParentListenService::class.java)
+                .setAction(ACTION_LISTEN_NOW)
+                .putExtra(EXTRA_BABY, current.babyId)
+                .putExtra(EXTRA_MODE, current.mode.name),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
         notify(
             ALERT_NOTIFICATION_ID,
             getString(
@@ -683,34 +714,40 @@ class ParentListenService : LifecycleService() {
                 name,
             ),
             getString(R.string.parent_alert_text, time),
-            listenAction = ParentListenState.snapshot.value.status != ListenStatus.LISTENING,
-            urgent = kind == JournalKind.CRY,
+            screen = AlertKind.CRY.takeIf { kind == JournalKind.CRY },
+            action = if (current.status != ListenStatus.LISTENING) getString(R.string.parent_listen_now) to listen else null,
         )
     }
 
-    private fun notifyLost() = notify(
+    private fun notifyLost() = notifyOutage(
         LOST_NOTIFICATION_ID,
         getString(R.string.parent_lost_title),
         getString(if (ParentListenState.snapshot.value.clockSkewMs != null) R.string.parent_lost_clock_text else R.string.parent_lost_text),
-        listenAction = false,
-        urgent = true,
     )
 
-    private fun notify(id: Int, title: String, text: String, listenAction: Boolean, urgent: Boolean = false) {
+    /** « J'ai vu » sur la notification, ou la balayer : même effet que le bouton de l'écran d'alerte. */
+    private fun notifyOutage(id: Int, title: String, text: String) {
+        val seen = PendingIntent.getService(this, 3, seenIntent(this), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        notify(id, title, text, screen = AlertKind.OUTAGE, action = getString(R.string.parent_seen) to seen, dismissed = seen)
+    }
+
+    private fun acknowledgeOutages() {
+        val now = SystemClock.elapsedRealtime()
+        lostAlarm.acknowledge(now)
+        micAlarm.acknowledge(now)
+        publishSeen()
+    }
+
+    private fun publishSeen() = ParentListenState.update { it.copy(alarmSeen = lostAlarm.seen || micAlarm.seen) }
+
+    private fun cancelOutageAlarms() = getSystemService(NotificationManager::class.java).run {
+        cancel(LOST_NOTIFICATION_ID)
+        cancel(MIC_NOTIFICATION_ID)
+    }
+
+    private fun notify(id: Int, title: String, text: String, screen: AlertKind? = null, action: Pair<String, PendingIntent>? = null, dismissed: PendingIntent? = null) {
         val current = ParentListenState.snapshot.value
-        val listen = if (listenAction) {
-            getString(R.string.parent_listen_now) to PendingIntent.getService(
-                this, 1,
-                Intent(this, ParentListenService::class.java)
-                    .setAction(ACTION_LISTEN_NOW)
-                    .putExtra(EXTRA_BABY, current.babyId)
-                    .putExtra(EXTRA_MODE, current.mode.name),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
-        } else {
-            null
-        }
-        ParentAlerts.post(this, id, title, text, urgent, listen)
+        ParentAlerts.post(this, id, title, text, screen?.let { AlertActivity.intent(this, it, id, current.babyId, current.mode) }, action, dismissed)
     }
 
     private fun openAppIntent(): PendingIntent? = packageManager.getLaunchIntentForPackage(packageName)?.let {
@@ -748,8 +785,11 @@ class ParentListenService : LifecycleService() {
         }
     }
 
-    /** @param filter alertes choisies par le parent : la notification ne promet que ce qui arrivera. `null` : pas encore lu. */
-    private fun ongoingNotification(mode: ListenMode, filter: AlertFilter?): Notification {
+    /**
+     * La notification ne promet que ce qui arrivera.
+     * @param filter alertes choisies par le parent ; `null` : pas encore lu.
+     */
+    private fun ongoingNotification(mode: ListenMode, filter: AlertFilter?, outage: Outage? = null): Notification {
         val stop = PendingIntent.getService(
             this, 2, Intent(this, ParentListenService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
@@ -758,11 +798,13 @@ class ParentListenService : LifecycleService() {
             .setSmallIcon(fr.penpenic.babyphone.core.data.R.drawable.ic_stat_babyphone)
             .setContentTitle(getString(if (mode == ListenMode.CONTINUOUS) R.string.parent_notification_title else R.string.parent_notification_watch))
             .setContentText(
-                when (filter) {
-                    null -> null
-                    AlertFilter.CRY_ONLY -> getString(R.string.parent_notification_cry)
-                    AlertFilter.ANY_NOISE -> getString(R.string.parent_notification_noise)
-                    AlertFilter.NONE -> getString(R.string.parent_notification_none)
+                when {
+                    outage == Outage.UNREACHABLE -> getString(R.string.parent_notification_unreachable)
+                    outage == Outage.MIC -> getString(R.string.parent_notification_mic)
+                    filter == AlertFilter.CRY_ONLY -> getString(R.string.parent_notification_cry)
+                    filter == AlertFilter.ANY_NOISE -> getString(R.string.parent_notification_noise)
+                    filter == AlertFilter.NONE -> getString(R.string.parent_notification_none)
+                    else -> null
                 },
             )
             .setContentIntent(openAppIntent())
@@ -806,12 +848,19 @@ class ParentListenService : LifecycleService() {
         private const val EXTRA_MODE = "mode"
         private const val ACTION_STOP = "fr.penpenic.babyphone.action.STOP_LISTEN"
         private const val ACTION_LISTEN_NOW = "fr.penpenic.babyphone.action.LISTEN_NOW"
+        private const val ACTION_SEEN = "fr.penpenic.babyphone.action.ALARM_SEEN"
 
-        fun start(context: Context, babyId: String, mode: ListenMode) {
-            val intent = Intent(context, ParentListenService::class.java)
-                .putExtra(EXTRA_BABY, babyId)
-                .putExtra(EXTRA_MODE, mode.name)
-            ContextCompat.startForegroundService(context, intent)
+        private fun startIntent(context: Context, babyId: String, mode: ListenMode) = Intent(context, ParentListenService::class.java)
+            .putExtra(EXTRA_BABY, babyId)
+            .putExtra(EXTRA_MODE, mode.name)
+
+        private fun seenIntent(context: Context) = Intent(context, ParentListenService::class.java).setAction(ACTION_SEEN)
+
+        fun start(context: Context, babyId: String, mode: ListenMode) = ContextCompat.startForegroundService(context, startIntent(context, babyId, mode))
+
+        /** « J'ai vu » : la panne en cours ne sonne plus que pour un rappel. */
+        internal fun acknowledge(context: Context) {
+            context.startService(seenIntent(context))
         }
 
         fun stop(context: Context) {
