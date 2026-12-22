@@ -35,7 +35,15 @@ Les noms se règlent dans **Réglages** de chaque téléphone (*Chambre* côté 
 - **Écouter** : vous entendez la chambre en permanence, même écran éteint.
 - **Alertes seules** : le son n'arrive pas en continu ; vous êtes prévenu dès que bébé pleure, avec un bouton **Écouter** dans la notification. Beaucoup plus économe en batterie et en données mobiles.
 
-Les alertes sonnent sur le **volume alarme** : elles réveillent même téléphone en silencieux ou en vibreur. Faites un essai avant la nuit avec **Tester l'alerte** (**Réglages** → *Alertes*). Si Android le demande, autorisez l'**affichage plein écran** (un pleur allume l'écran, même verrouillé) et, si vous utilisez le mode **Ne pas déranger** sans autoriser les alarmes, donnez l'accès à Babyphone.
+Les alertes sonnent sur le **volume alarme** : elles réveillent même téléphone en silencieux ou en vibreur. Faites un essai avant la nuit avec **Tester l'alerte** (**Réglages** → *Alertes*). Si Android le demande, autorisez l'**affichage plein écran** (l'écran d'alerte s'allume, même téléphone verrouillé) et, si vous utilisez le mode **Ne pas déranger** sans autoriser les alarmes, donnez l'accès à Babyphone.
+
+Téléphone verrouillé, l'**écran d'alerte** montre l'état de la chambre en direct et la jauge de bruit, sans déverrouiller :
+
+- pleurs : **Écouter la chambre** ou **Couper l'alarme** (elle sonnera de nouveau si bébé pleure encore) ;
+- téléphone bébé injoignable ou micro coupé : **J'ai vu**. L'alarme sonne toutes les 30 secondes pendant 5 minutes, puis toutes les 2 minutes, tant que personne ne répond. Après « J'ai vu », un rappel sonne toutes les 10 minutes tant que la panne dure. Le même bouton existe sur la notification et dans l'application.
+
+Sur l'écran d'écoute :
+
 - **Me prévenir pour** : *Bruit ou mouvement* (par défaut), *Pleurs* seulement, ou *Rien*.
 - **Calme depuis…** : le temps écoulé depuis la dernière alerte, ou depuis que la surveillance tourne sans trou (une coupure remet le compteur à zéro). « Calme » ne s'affiche que si le téléphone bébé répond vraiment et que sa détection est active. En dessous : la luminosité de la chambre (et sa température si le téléphone bébé a ce capteur, ce qui est rare).
 - **En pause** : aucune alerte de pleurs ne peut arriver, parce qu'un parent parle ou qu'une berceuse trop forte couvre les pleurs. Dans ce second cas, baissez son volume.
@@ -43,7 +51,7 @@ Les alertes sonnent sur le **volume alarme** : elles réveillent même télépho
 - **Mode nuit** : écran noir à luminosité minimale, avec l'essentiel (calme ou alerte, niveau sonore). Touchez l'écran pour en sortir.
 - **Bruit dans la chambre** : une jauge en direct, avec un trait qui marque le seuil d'alerte, et l'historique de la dernière minute. Elle fonctionne aussi en mode alertes seules, sans écouter le son.
 - Si la liaison est coupée et ne revient pas, une notification prioritaire vous prévient : 30 à 40 secondes après le dernier signe de vie du téléphone bébé à la maison, jusqu'à une minute environ par le NAS.
-- Si Android empêche l'écoute de démarrer ou de reprendre, la notification **Écoute arrêtée** vous réveille : ouvrez l'application et relancez l'écoute.
+- Si Android empêche l'écoute de démarrer ou de reprendre, la notification **Écoute arrêtée** vous réveille : touchez **Relancer l'écoute**.
 - Les alertes passent par les notifications : si elles sont coupées pour Babyphone, un bandeau rouge l'indique, avec un bouton **Autoriser**, et **Alertes seules** ne démarre pas.
 
 Pendant l'écoute :

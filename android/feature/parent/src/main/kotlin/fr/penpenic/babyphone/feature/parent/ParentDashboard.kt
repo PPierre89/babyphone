@@ -142,6 +142,7 @@ internal fun ListeningDashboard(snapshot: ListenSnapshot, onChangeRole: () -> Un
         StatusHalo(snapshot, now, config?.alertFilter.takeIf { canAlert }, compact)
         // Juste sous le halo : dans ces deux cas, rien ne préviendra le parent.
         if (!canAlert) AlertsBlockedBanner()
+        if (snapshot.outage() != null) OutageBanner(snapshot.alarmSeen)
         if (!connected) snapshot.clockSkewMs?.let { skew ->
             Bandeau(
                 titre = stringResource(R.string.parent_clock_title),
@@ -191,8 +192,24 @@ internal fun ListeningDashboard(snapshot: ListenSnapshot, onChangeRole: () -> Un
     if (nightMode) BabyphoneTheme(night = true) { NightModeOverlay(snapshot, now) { nightMode = false } }
 }
 
+/** Une panne sonne jusqu'à ce que le parent dise l'avoir vue ; ensuite, un rappel toutes les 10 min. */
+@Composable
+private fun OutageBanner(seen: Boolean) {
+    val context = LocalContext.current
+    if (seen) {
+        Aide(stringResource(R.string.parent_outage_seen), Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+    } else {
+        Bandeau(
+            titre = stringResource(R.string.parent_outage_title),
+            texte = stringResource(R.string.parent_outage_text),
+            action = stringResource(R.string.parent_seen),
+            onAction = { ParentListenService.acknowledge(context) },
+        )
+    }
+}
+
 /** Ce que le halo affiche, selon la liaison et la dernière alerte (moins d'une minute). */
-private data class HaloContent(val etat: HaloEtat, val mot: Int, val dessus: Int?, val dessous: String?)
+internal data class HaloContent(val etat: HaloEtat, val mot: Int, val dessus: Int?, val dessous: String?)
 
 /** Une alerte reste affichée une minute : le téléphone bébé en renvoie une toutes les 30 s environ tant que ça dure. */
 internal const val RECENT_ALERT_MS = 60_000L
@@ -222,7 +239,7 @@ internal fun haloTopLine(snapshot: ListenSnapshot): Int? = when (snapshot.status
 }
 
 @Composable
-private fun haloContent(snapshot: ListenSnapshot, now: Long): HaloContent {
+internal fun haloContent(snapshot: ListenSnapshot, now: Long): HaloContent {
     val recent = recentAlert(snapshot, now)
     val dessus = haloTopLine(snapshot)
     // « il y a 12 s » plutôt que « en ce moment » : le halo vit, et on sait si les pleurs continuent.
@@ -286,8 +303,8 @@ private fun StatusHalo(snapshot: ListenSnapshot, now: Long, filter: AlertFilter?
             )
         }
         // Le filtre actif, pour qu'un parent réglé sur « pleurs » ne croie pas être prévenu de tout bruit.
-        // Pas pendant une pause : la ligne promettrait des alertes qui ne peuvent pas arriver.
-        filter?.takeIf { it == AlertFilter.NONE || snapshot.baby?.isPaused() != true }?.let {
+        // Pas pendant une pause ou une panne : la ligne promettrait des alertes qui ne peuvent pas arriver.
+        filter?.takeIf { snapshot.outage() == null && (it == AlertFilter.NONE || snapshot.baby?.isPaused() != true) }?.let {
             Aide(
                 stringResource(
                     when (it) {

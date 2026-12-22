@@ -22,6 +22,16 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <application>
+        <!--
+          Écran d'alerte affiché par-dessus le verrouillage (réglé dans le code). Tâche à part : il ne donne jamais accès
+          au reste de l'application, qui demande de déverrouiller.
+        -->
+        <activity
+            android:name=".AlertActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:taskAffinity="" />
         <service
             android:name=".ParentListenService"
             android:exported="false"

@@ -58,6 +58,7 @@ Hors périmètre : téléphone rooté ou compromis au niveau du système, attaqu
 | 28 | Image de la chambre dans les captures d'écran ou l'aperçu des applications | Fenêtre et vidéo protégées (`FLAG_SECURE`) pendant l'affichage | revue de `BabyVideo` |
 | 29 | Publication d'un APK signé sans validation | Jobs de signature et d'image dans l'environnement `release`, à approuver (réglage décrit dans `docs/RELEASING.md`) | revue de `release.yml` |
 | 30 | Adresse Wi-Fi du téléphone bébé apprise par le NAS, ou adresse piégée envoyée au parent | Adresse et port envoyés dans l'état scellé, que le NAS ne lit pas ; le parent n'accepte qu'une adresse IPv4 privée, et la clé épinglée est vérifiée à la connexion | `LanAddressTest`, `LanSignalingTest`, `PayloadSealerTest` |
+| 31 | Téléphone parent verrouillé pris par un tiers pendant une alerte | L'écran d'alerte ne montre que le nom de la chambre, son état et le niveau sonore, et n'offre que l'écoute, déjà possible depuis la notification ; vidéo, « Parler », journal et réglages demandent de déverrouiller ; tâche à part, non exportée, fermée à l'extinction de l'écran | revue de `AlertActivity` |
 
 Résultat des tests automatisés au moment de l'audit : tous les tests Android (JVM) et Go passent, `go vet` et Android Lint sans erreur. Couverture Go : environ 69 % (le relais TURN est testé avec une vraie allocation).
 

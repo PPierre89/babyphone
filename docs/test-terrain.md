@@ -38,6 +38,11 @@ Pour chaque réglage de sensibilité (faible, moyenne, élevée), téléphone b�
 | Aspirateur 10 s | « Bruit » | | | |
 
 - [ ] Le bouton « Écouter » de la notification d'alerte lance le son en mode veille.
+- [ ] Téléphone parent verrouillé, écran éteint, pleurs : l'écran d'alerte s'allume par-dessus le verrouillage. **Écouter la chambre** ouvre le son, **Couper l'alarme** la coupe aussitôt et rend l'écran de verrouillage.
+- [ ] Même essai, sans toucher au téléphone : à l'alerte suivante, l'écran se rallume.
+- [ ] Depuis l'écran d'alerte, **Ouvrir l'application** : Android demande le code. Le bouton Retour ne donne accès à rien d'autre.
+- [ ] Téléphone bébé éteint, parent verrouillé : « Injoignable » sonne toutes les 30 s environ. **J'ai vu** : plus rien pendant 10 minutes, puis un rappel. Téléphone bébé rallumé : la notification disparaît seule.
+- [ ] Android 14 ou plus récent, affichage plein écran refusé : l'alerte sonne quand même, en notification.
 - [ ] Une seule notification pour une crise de pleurs de 20 s (délai de garde de 30 s).
 - [ ] Vidéo de pleurs quasi ininterrompus pendant 5 minutes : une alerte toutes les 30 s environ, jusqu'au bout.
 - [ ] Notifications de Babyphone coupées dans Android (téléphone parent) : bandeau « Aucune alerte ne peut sonner », « Alertes seules » ne démarre pas, « Écouter » démarre. **Autoriser** rétablit tout.
