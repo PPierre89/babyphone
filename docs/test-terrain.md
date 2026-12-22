@@ -20,7 +20,10 @@ Le protocole du jalon G1 (8 h d'écoute, latence au clap) reste valable : [phase
 - [ ] « Écouter » : le son arrive en moins de 3 s, chemin « Wi-Fi de la maison ».
 - [ ] Redémarrer la box : l'écoute reprend seule (nouvelle adresse retrouvée par mDNS).
 - [ ] « Alertes seules » : pas de son, statut « Alertes seules, prêt à alerter ». « Écouter maintenant » : le son arrive.
-- [ ] Éteindre le Wi-Fi du téléphone bébé : alerte « injoignable » après 30 s environ.
+- [ ] Éteindre le Wi-Fi du téléphone bébé : alerte « injoignable » après 30 à 40 s.
+- [ ] Box dont la découverte automatique est bloquée (réseau invité, « isolation ») ou mDNS coupé : arrêter puis relancer la surveillance, le parent retrouve le téléphone bébé.
+- [ ] Appeler le téléphone bébé et décrocher : « Micro coupé » et une notification chez le parent en 20 à 30 s ; raccrocher : « Calme » revient seul.
+- [ ] Même essai avec un dictaphone lancé sur le téléphone bébé.
 - [ ] Android 14 ou plus récent : couper puis remettre le Wi-Fi du téléphone bébé 5 fois de suite pendant « Alertes seules ». L'application parent ne s'arrête jamais et retrouve la liaison.
 
 ## 3. Détection et alertes
@@ -65,7 +68,9 @@ Pour chaque réglage de sensibilité (faible, moyenne, élevée), téléphone b�
 - [ ] Administration : **Bloquer** le parent pendant une écoute à distance → coupure ; **Débloquer** → reprise.
 - [ ] Ré-appairer le parent (pour qu'il reçoive l'adresse du NAS).
 - [ ] Parent en 4G (Wi-Fi coupé) : « Écouter » → chemin « À distance… » en moins de 10 s ; noter si c'est direct ou via le relais.
+- [ ] Pendant cette écoute, remettre le Wi-Fi de la maison sur le parent : le chemin redevient « Wi-Fi de la maison » en moins de 10 s, sans « Coupure » ni coupure comptée.
 - [ ] Alerte reçue en 4G, en veille, écran éteint, 30 minutes après le début.
+- [ ] Parent en 4G, éteindre le Wi-Fi du téléphone bébé : alerte « injoignable » en une minute environ.
 - [ ] Parent en 4G, heure du téléphone parent décalée de 5 minutes à la main : jamais « Calme », bandeau « Les deux téléphones ne sont pas à la même heure », notification en une minute environ. Heure automatique remise : la liaison revient seule.
 - [ ] Retirer le parent côté bébé : l'écoute à distance s'arrête immédiatement et ne reprend pas.
 

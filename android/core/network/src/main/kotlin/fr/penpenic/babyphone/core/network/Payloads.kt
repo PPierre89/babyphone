@@ -13,11 +13,16 @@ data class BabyStatus(
     val listeners: Int = 0,
     /** Ambiance sonore en cours (nom de Soundscape), ou null. */
     val lullaby: String? = null,
+    /** Fin prévue, sur l'horloge du téléphone bébé (gardée pour les parents pas encore à jour) : voir [lullabyLeftMs]. */
     val lullabyEndsAtMillis: Long? = null,
+    /** Temps restant de la berceuse (ms) : indifférent à l'heure réglée sur chaque téléphone. */
+    val lullabyLeftMs: Long? = null,
     val nightLight: Boolean = false,
     /** L'écran du téléphone bébé est-il visible (veilleuse affichable) ? */
     val screenVisible: Boolean = false,
     val detectionPaused: Boolean = false,
+    /** Le micro ne donne plus aucun son (appel en cours, autre application) : [detectionPaused] est vrai aussi. */
+    val micLost: Boolean = false,
     val sensitivity: String? = null,
     val camera: Boolean = false,
     /** Détection de mouvement active, et sa sensibilité. */
@@ -29,6 +34,11 @@ data class BabyStatus(
     val temperatureC: Double? = null,
     /** Nom du téléphone bébé (« Chambre de Léa ») : un renommage s'affiche aussitôt chez les parents. */
     val name: String? = null,
+    /**
+     * Adresse et port sur le Wi-Fi (« 192.168.1.20:41234 ») : un parent passé par le NAS retrouve ainsi le Wi-Fi, même
+     * si la box bloque la découverte automatique. Chiffrée comme le reste, le NAS ne la lit pas.
+     */
+    val lan: String? = null,
 )
 
 /**

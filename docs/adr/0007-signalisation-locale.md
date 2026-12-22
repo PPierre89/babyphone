@@ -10,7 +10,7 @@ La phase 1 doit prouver qu'on transmet le son de la chambre de façon fiable et 
 ## Décision
 
 1. **Le téléphone bébé ouvre un petit serveur de signalisation** sur le Wi-Fi (TCP, port choisi par le système) et s'annonce en mDNS (`_babyphone._tcp`). Le téléphone parent le découvre, ou l'adresse est saisie à la main.
-2. **Messages** : le même format JSON que la signalisation du NAS (`SignalingMessage`), un par ligne, plus deux types propres au mode local : `ping` (battement de cœur toutes les 10 s, coupure après 30 s de silence) et `hangup`.
+2. **Messages** : le même format JSON que la signalisation du NAS (`SignalingMessage`), un par ligne, plus deux types propres au mode local : `ping` (battement de cœur toutes les 10 s, coupure après 30 s de silence, 20 s depuis l'[ADR 0019](0019-reconnexion.md)) et `hangup`.
 3. **WebRTC sans serveur STUN ni TURN** : seules les adresses locales sont proposées. Aucun service tiers n'est contacté et rien ne sort du réseau domestique.
 4. **Garde-fous en attendant l'authentification** : connexions acceptées uniquement depuis des adresses privées, 4 connexions au plus, trames limitées à 64 Kio, émetteur imposé par la connexion.
 

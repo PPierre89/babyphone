@@ -12,11 +12,11 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
@@ -60,6 +60,7 @@ import fr.penpenic.babyphone.core.network.decodePayload
 import fr.penpenic.babyphone.core.network.lan.LanConnection
 import fr.penpenic.babyphone.core.network.lan.LanDiscovery
 import fr.penpenic.babyphone.core.network.lan.LanSignalingServer
+import fr.penpenic.babyphone.core.network.lan.WifiAwake
 import fr.penpenic.babyphone.core.network.remote.IceServerConfig
 import fr.penpenic.babyphone.core.network.remote.PrefsReplayFloor
 import fr.penpenic.babyphone.core.network.remote.RemoteLinkHub
@@ -70,6 +71,7 @@ import fr.penpenic.babyphone.core.network.toMessage
 import fr.penpenic.babyphone.feature.pairing.PairingMessages
 import fr.penpenic.babyphone.feature.pairing.PairingPayload
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -91,6 +93,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import org.webrtc.AudioTrack
+import java.io.IOException
 import java.net.Inet4Address
 import org.webrtc.VideoFrame
 import org.webrtc.VideoSink
@@ -150,7 +153,7 @@ class BabyMonitorService : LifecycleService() {
     private var pairing: PairingWindow? = null
     private var lullaby: LullabyPlayer? = null
     private var wakeLock: PowerManager.WakeLock? = null
-    private var wifiLock: WifiManager.WifiLock? = null
+    private val wifiAwake by lazy { WifiAwake(this, "babyphone:monitor") }
     /** La surveillance tourne. Sans elle, le service peut ne servir qu'à ajouter un parent (voir [startPairingOnly]). */
     @Volatile
     private var started = false
@@ -176,6 +179,14 @@ class BabyMonitorService : LifecycleService() {
     /** Dernière trame reçue de WebRTC (horloge monotone, ms) : tant qu'elle est récente, WebRTC alimente la détection. */
     @Volatile
     private var lastWebRtcSamplesAt = 0L
+
+    /** Lus et écrits par le seul fil de capture de WebRTC. */
+    private var silenceCheckedAt = 0L
+    private var webRtcSilenced = false
+
+    /** Dernière trame de la chambre analysée, quelle que soit sa source (horloge monotone, ms). */
+    @Volatile
+    private var lastAnalysedAt = SystemClock.elapsedRealtime()
 
     /** Liaisons sur lesquelles un parent s'est manifesté : celles qu'il utilise vraiment (voir [updateListeners]). */
     private val activeLinks = mutableSetOf<String>()
@@ -246,14 +257,20 @@ class BabyMonitorService : LifecycleService() {
         announcement?.unregister()
         lan?.stop()
         remote?.stop()
-        sessions.values.forEach { it.media.close() }
-        links.values.forEach { it.close() }
-        motionSink?.let { sink -> camera?.track?.removeSink(sink) }
-        camera?.close()
         sensors.stop()
-        microphone?.dispose()
-        engine?.dispose()
         releaseLocks()
+        // Sur le fil des sessions, et dans l'ordre : une réponse à un parent en cours de préparation ne doit pas
+        // utiliser un moteur audio déjà détruit.
+        CoroutineScope(serial).launch {
+            sessions.values.forEach { it.media.close() }
+            sessions.clear()
+            links.values.toList().forEach { it.close() }
+            motionSink?.let { sink -> camera?.track?.removeSink(sink) }
+            camera?.close()
+            camera = null
+            microphone?.dispose()
+            engine?.dispose()
+        }
         BabyMonitorState.reset()
         super.onDestroy()
     }
@@ -265,8 +282,9 @@ class BabyMonitorService : LifecycleService() {
         // Haut-parleur coupé : ce téléphone ne joue le son reçu que pendant qu'un parent parle (pas d'écho).
         engine = WebRtcEngine(this, EngineRole.BABY) { pcm, rate ->
             lastWebRtcSamplesAt = SystemClock.elapsedRealtime()
-            analyse(pcm, rate, MicSource.WEBRTC)
+            if (!isSilencedWebRtc(pcm)) analyse(pcm, rate, MicSource.WEBRTC)
         }.also { it.setSpeakerMuted(true) }
+        lastAnalysedAt = SystemClock.elapsedRealtime()
         startLocalCapture()
         lifecycleScope.launch(serial) {
             while (currentCoroutineContext().isActive) {
@@ -322,8 +340,15 @@ class BabyMonitorService : LifecycleService() {
             identify = { key -> knownParent(key)?.id?.takeIf { started } ?: if (pairingOpen()) PAIRING_PREFIX + Secrets.randomId() else null },
             onConnection = { connection -> lifecycleScope.launch(serial) { handleLink(connection) } },
         )
-        lanPort = server.start()
+        // Même port d'une surveillance à l'autre : les parents retrouvent ce téléphone à sa dernière adresse connue.
+        val usual = config?.lanServerPort ?: 0
+        lanPort = try {
+            server.start(usual)
+        } catch (e: IOException) {
+            server.start() // port pris par une autre application : un autre fera l'affaire
+        }
         lan = server
+        if (lanPort != usual) lifecycleScope.launch { store.update { it.copy(lanServerPort = lanPort) } }
     }
 
     /** Appairage sans surveillance : la configuration et le serveur du Wi-Fi seulement. */
@@ -777,7 +802,8 @@ class BabyMonitorService : LifecycleService() {
 
     private fun analyse(pcm: ShortArray, sampleRate: Int, source: MicSource) {
         val now = System.currentTimeMillis()
-        if (captureGaps.onFrame(source, pcm.size, sampleRate, SystemClock.elapsedRealtime())) detector.captureInterrupted()
+        lastAnalysedAt = SystemClock.elapsedRealtime()
+        if (captureGaps.onFrame(source, pcm.size, sampleRate, lastAnalysedAt)) detector.captureInterrupted()
         val frameLevel = LoudnessDetector.levelDbfs(pcm)
         var due: Double? = null
         synchronized(levelLock) {
@@ -862,6 +888,8 @@ class BabyMonitorService : LifecycleService() {
             if (record.state != AudioRecord.STATE_INITIALIZED) return
             record.startRecording()
             if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) return
+            var frames = 0
+            var silenced = false
             while (currentCoroutineContext().isActive) {
                 val read = record.read(frame, 0, frame.size)
                 if (read < 0) return // ERROR_DEAD_OBJECT, ERROR_INVALID_OPERATION… : on recrée l'enregistreur
@@ -871,6 +899,9 @@ class BabyMonitorService : LifecycleService() {
                 }
                 // WebRTC fournit déjà le son de la chambre : on ne l'analyse pas deux fois.
                 if (SystemClock.elapsedRealtime() - lastWebRtcSamplesAt < WEBRTC_FRESH_MS) continue
+                // Micro pris par une autre application : Android livre du silence. Ce n'est pas une chambre calme.
+                if (frames++ % FRAMES_PER_CHECK == 0) silenced = record.isSilencedByAndroid()
+                if (silenced) continue
                 analyse(if (read == frame.size) frame else frame.copyOf(read), LOCAL_SAMPLE_RATE, MicSource.LOCAL)
             }
         } catch (e: IllegalStateException) {
@@ -882,6 +913,27 @@ class BabyMonitorService : LifecycleService() {
     }
 
     /**
+     * Pendant une écoute, c'est WebRTC qui tient le micro, et il ne dit pas qu'Android l'a rendu muet (appel en cours) :
+     * des zéros exacts, confirmés par le système au plus une fois par seconde.
+     */
+    private fun isSilencedWebRtc(pcm: ShortArray): Boolean {
+        if (pcm.any { it.toInt() != 0 }) {
+            webRtcSilenced = false
+            return false
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (now - silenceCheckedAt >= SILENCE_CHECK_MS) {
+            silenceCheckedAt = now
+            webRtcSilenced = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                getSystemService(AudioManager::class.java).activeRecordingConfigurations.any { it.isClientSilenced }
+        }
+        return webRtcSilenced
+    }
+
+    private fun AudioRecord.isSilencedByAndroid(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && activeRecordingConfiguration?.isClientSilenced == true
+
+    /**
      * Garantit que la détection reçoit toujours le son de la chambre. WebRTC n'ouvre le micro qu'une fois la session
      * établie ; avant, la capture locale s'arrêtait dès l'offre du parent, et une session lente ou en échec (NAS,
      * relais) laissait le téléphone bébé sourd : ni alerte, ni niveau, statut figé côté parent.
@@ -890,6 +942,7 @@ class BabyMonitorService : LifecycleService() {
     private suspend fun checkMicrophone() {
         if (!started) return
         val now = SystemClock.elapsedRealtime()
+        updateMicLost(now)
         if (now - lastWebRtcSamplesAt < WEBRTC_FRESH_MS) {
             stopLocalCapture() // WebRTC alimente la détection
             return
@@ -912,6 +965,17 @@ class BabyMonitorService : LifecycleService() {
         }
     }
 
+    /**
+     * Le micro ne donne plus rien (appel en cours, autre application) : personne ne surveille la chambre. L'écran et
+     * les parents le disent, au lieu d'une jauge figée et d'un « Calme » que rien ne justifie.
+     */
+    private fun updateMicLost(now: Long) {
+        val lost = now - lastAnalysedAt > MIC_LOST_MS
+        if (lost == BabyMonitorState.snapshot.value.micLost) return
+        BabyMonitorState.update { it.copy(micLost = lost) }
+        broadcastStatus()
+    }
+
     // --- Système ---
 
     private fun hasPermission(permission: String) = ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
@@ -927,9 +991,11 @@ class BabyMonitorService : LifecycleService() {
             listeners = sessions.size,
             lullaby = snapshot.lullaby?.name,
             lullabyEndsAtMillis = snapshot.lullabyEndsAtMillis,
+            lullabyLeftMs = snapshot.lullabyEndsAtMillis?.let { maxOf(0, it - System.currentTimeMillis()) },
             nightLight = snapshot.nightLight != null,
             screenVisible = BabyMonitorState.screenVisible.value,
-            detectionPaused = detector.paused || snapshot.lullabyTooLoud,
+            detectionPaused = detector.paused || snapshot.lullabyTooLoud || snapshot.micLost,
+            micLost = snapshot.micLost,
             sensitivity = config?.sensitivity?.name,
             camera = camera != null,
             motion = motionActive,
@@ -937,6 +1003,7 @@ class BabyMonitorService : LifecycleService() {
             lightLux = sensors.lux?.let { Math.round(it) },
             temperatureC = sensors.temperature?.let { Math.round(it * 10) / 10.0 },
             name = config?.deviceName,
+            lan = localIpv4()?.takeIf { lanPort != 0 }?.let { "$it:$lanPort" },
         )
     }
 
@@ -956,12 +1023,12 @@ class BabyMonitorService : LifecycleService() {
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "babyphone:monitor")
             .apply { acquire() }
-        wifiLock = getSystemService(WifiManager::class.java).createWifiLock(wifiLockMode(), "babyphone:monitor").apply { acquire() }
+        wifiAwake.acquire()
     }
 
     private fun releaseLocks() {
         wakeLock?.takeIf { it.isHeld }?.release()
-        wifiLock?.takeIf { it.isHeld }?.release()
+        wifiAwake.release()
     }
 
     private fun notifyStopped() {
@@ -1028,6 +1095,9 @@ class BabyMonitorService : LifecycleService() {
         /** Depuis Android 10, deux enregistrements du micro par la même application reçoivent tous deux le son. */
         private val CONCURRENT_CAPTURE = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
         private const val MIC_WATCHDOG_MS = 1_000L
+        private const val MIC_LOST_MS = 20_000L
+        private const val SILENCE_CHECK_MS = 1_000L
+        private const val FRAMES_PER_CHECK = 10 // une fois par seconde
         private const val WEBRTC_FRESH_MS = 1_500L
         private const val CONNECT_GRACE_MS = 5_000L
         private const val NO_SAMPLES_AFTER_CONNECT_MS = 4_000L
@@ -1091,8 +1161,3 @@ class BabyMonitorService : LifecycleService() {
         }
     }
 }
-
-/** Wi-Fi à faible latence (Android 10+), sinon haute performance : évite la mise en veille de la radio. */
-@Suppress("DEPRECATION")
-internal fun wifiLockMode(): Int =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF

@@ -38,19 +38,27 @@ class LanSignalingServer(
     private val maxConnections: Int = 6,
     private val isAllowed: (InetAddress) -> Boolean = ::isPrivateLanAddress,
     private val heartbeat: Duration = 10.seconds,
-    private val timeout: Duration = 30.seconds,
+    private val timeout: Duration = 20.seconds,
 ) {
     private var serverSocket: ServerSocket? = null
     private var acceptJob: Job? = null
     private val active = AtomicInteger(0)
 
-    /** Ouvre le serveur sur [port] (0 = port libre choisi par le système) et renvoie le port effectif. */
+    /**
+     * Ouvre le serveur sur [port] (0 = port libre choisi par le système) et renvoie le port effectif.
+     * @throws IOException si le port est déjà pris.
+     */
     fun start(port: Int = 0): Int {
         val socket = (tls.serverSocketFactory.createServerSocket() as SSLServerSocket).apply {
             reuseAddress = true
             needClientAuth = true
             enabledProtocols = PinnedTls.PROTOCOLS.filter { it in supportedProtocols }.toTypedArray()
-            bind(InetSocketAddress(port), 8)
+        }
+        try {
+            socket.bind(InetSocketAddress(port), 8)
+        } catch (e: IOException) {
+            socket.close()
+            throw e
         }
         serverSocket = socket
         acceptJob = scope.launch(Dispatchers.IO) { acceptLoop(socket) }
@@ -119,7 +127,7 @@ object LanSignalingClient {
         scope: CoroutineScope,
         connectTimeout: Duration = 4.seconds,
         heartbeat: Duration = 10.seconds,
-        timeout: Duration = 30.seconds,
+        timeout: Duration = 20.seconds,
     ): LanConnection {
         val raw = Socket()
         try {

@@ -39,9 +39,11 @@ Les alertes sonnent sur le **volume alarme** : elles réveillent même télépho
 - **Me prévenir pour** : *Bruit ou mouvement* (par défaut), *Pleurs* seulement, ou *Rien*.
 - **Calme depuis…** : le temps écoulé depuis la dernière alerte, ou depuis que la surveillance tourne sans trou (une coupure remet le compteur à zéro). « Calme » ne s'affiche que si le téléphone bébé répond vraiment et que sa détection est active. En dessous : la luminosité de la chambre (et sa température si le téléphone bébé a ce capteur, ce qui est rare).
 - **En pause** : aucune alerte de pleurs ne peut arriver, parce qu'un parent parle ou qu'une berceuse trop forte couvre les pleurs. Dans ce second cas, baissez son volume.
+- **Micro coupé** : le téléphone bébé est joignable, mais un appel ou une autre application lui a pris le micro. Une notification prioritaire vous prévient au bout de 20 secondes environ ; la surveillance reprend seule dès que le micro est libre.
 - **Mode nuit** : écran noir à luminosité minimale, avec l'essentiel (calme ou alerte, niveau sonore). Touchez l'écran pour en sortir.
 - **Bruit dans la chambre** : une jauge en direct, avec un trait qui marque le seuil d'alerte, et l'historique de la dernière minute. Elle fonctionne aussi en mode alertes seules, sans écouter le son.
-- Si la liaison est coupée et ne revient pas en 30 secondes, une notification prioritaire vous prévient. Un téléphone bébé qui reste joignable mais n'envoie plus rien est repéré au bout de 75 secondes environ, puis signalé de la même façon.
+- Si la liaison est coupée et ne revient pas, une notification prioritaire vous prévient : 30 à 40 secondes après le dernier signe de vie du téléphone bébé à la maison, jusqu'à une minute environ par le NAS.
+- Si Android empêche l'écoute de démarrer ou de reprendre, la notification **Écoute arrêtée** vous réveille : ouvrez l'application et relancez l'écoute.
 - Les alertes passent par les notifications : si elles sont coupées pour Babyphone, un bandeau rouge l'indique, avec un bouton **Autoriser**, et **Alertes seules** ne démarre pas.
 
 Pendant l'écoute :
@@ -82,7 +84,7 @@ Il faut le NAS configuré ([deploy/README.md](../deploy/README.md)), puis :
 
 1. Téléphone bébé : *Réglages → Accès à distance* → **Scanner le QR code du NAS** (affiché dans l'administration du NAS), ou saisir l'adresse (par exemple `monbebe.duckdns.org`) et le code d'enrôlement, puis **Enregistrer**. Attendre « Connecté au NAS ».
 2. Ré-appairer votre téléphone (à la maison) pour qu'il apprenne l'adresse du NAS.
-3. Hors du Wi-Fi, **Écouter** ou **Alertes seules** passent automatiquement par le NAS.
+3. Hors du Wi-Fi, **Écouter** ou **Alertes seules** passent automatiquement par le NAS. De retour à la maison, l'écoute repasse d'elle-même par le Wi-Fi, en quelques secondes si le téléphone bébé y répond.
 
 ## Vie privée
 
@@ -97,6 +99,7 @@ Il faut le NAS configuré ([deploy/README.md](../deploy/README.md)), puis :
 | Le QR code n'est pas reconnu | Rapprocher le téléphone, éviter les reflets ; vérifier que les deux applications ont la même version |
 | « Téléphone bébé injoignable » | Vérifier que le téléphone bébé est allumé, branché, sur le Wi-Fi, et que la notification « Babyphone actif » est présente |
 | Pas d'alerte de pleurs | Regarder la jauge *Bruit dans la chambre* : si les pleurs ne dépassent pas le trait, augmenter la sensibilité ou rapprocher le téléphone du lit. Vérifier *Me prévenir pour* et les notifications du téléphone parent |
+| « Micro coupé » | Un appel ou une autre application utilise le micro du téléphone bébé : raccrocher ou fermer l'application. Si rien ne l'utilise, arrêter puis relancer la surveillance |
 | « En pause · berceuse trop forte » | Baisser le volume de la berceuse. Si le message reste avec un son faible, mettre à jour l'application du téléphone bébé |
 | « Aucune alerte ne peut sonner » | Les notifications de Babyphone sont coupées sur ce téléphone : toucher **Autoriser** |
 | « Les deux téléphones ne sont pas à la même heure » | À distance, les messages datés de plus de 2 minutes d'écart sont refusés, par sécurité. Activer la date et l'heure automatiques dans les réglages des deux téléphones |

@@ -63,6 +63,11 @@ data class LocalConfig(
     /** Côté bébé : code d'enrôlement du NAS, effacé dès que la famille est créée. */
     val enrollmentToken: String? = null,
     val remoteEnrolled: Boolean = false,
+    /**
+     * Côté bébé : port du serveur Wi-Fi, repris à chaque démarrage. Il changeait à chaque fois, et un parent dont la
+     * box bloque la découverte automatique ne retrouvait plus le téléphone bébé.
+     */
+    val lanServerPort: Int? = null,
     val sensitivity: Sensitivity = Sensitivity.MEDIUM,
     val alertFilter: AlertFilter = AlertFilter.ANY_NOISE,
     /** Côté parent : dernier mode d'écoute choisi, proposé en premier au lancement suivant. */

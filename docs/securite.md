@@ -55,6 +55,7 @@ Hors périmètre : téléphone rooté ou compromis au niveau du système, attaqu
 | 25 | Rejeu d'un message après un redémarrage de l'application | Dernier horodatage accepté conservé par appareil ; tout message antérieur refusé | `PayloadSealerTest` |
 | 26 | Administration atteinte au travers d'un proxy ou du proxy de ports de Docker | En-têtes de proxy et passerelle Docker refusés, en plus du contrôle d'adresse | `TestAdminRefusesProxiedAndDockerRelayed` |
 | 27 | Mot de passe initial lu dans le journal du conteneur | Remplacement imposé avant toute autre page ; essais limités par adresse | `TestAdminRequiresInitialPasswordChange`, `TestAdminLoginLimitPerAddress` |
+| 28 | Adresse Wi-Fi du téléphone bébé apprise par le NAS, ou adresse piégée envoyée au parent | Adresse et port envoyés dans l'état scellé, que le NAS ne lit pas ; le parent n'accepte qu'une adresse IPv4 privée, et la clé épinglée est vérifiée à la connexion | `LanAddressTest`, `LanSignalingTest`, `PayloadSealerTest` |
 | 28 | Image de la chambre dans les captures d'écran ou l'aperçu des applications | Fenêtre et vidéo protégées (`FLAG_SECURE`) pendant l'affichage | revue de `BabyVideo` |
 | 29 | Publication d'un APK signé sans validation | Jobs de signature et d'image dans l'environnement `release`, à approuver (réglage décrit dans `docs/RELEASING.md`) | revue de `release.yml` |
 
