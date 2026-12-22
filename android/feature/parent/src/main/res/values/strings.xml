@@ -64,7 +64,7 @@
     <string name="parent_lullaby">Berceuses et bruits apaisants</string>
     <string name="parent_lullaby_playing">En cours : %1$s, jusqu\'à %2$s</string>
     <string name="parent_stop_sound">Arrêter le son</string>
-    <string name="parent_detection_paused">La détection des pleurs est en pause pendant le son.</string>
+    <string name="parent_detection_paused">La détection des pleurs est en pause pendant la berceuse : aucune alerte de pleurs ni de bruit.</string>
 
     <string name="parent_metric_duration">Durée</string>
     <string name="parent_metric_latency">Latence estimée</string>
@@ -88,6 +88,10 @@
     <string name="parent_alert_text">Détecté à %1$s</string>
     <string name="parent_lost_title">Téléphone bébé injoignable</string>
     <string name="parent_lost_text">Plus de nouvelles depuis 30 secondes. Vérifiez le téléphone bébé et le Wi-Fi.</string>
+    <string name="parent_lost_clock_text">Les deux téléphones ne sont pas à la même heure : activez l\'heure automatique sur chacun.</string>
+    <string name="parent_clock_title">Les deux téléphones ne sont pas à la même heure</string>
+    <string name="parent_clock_ahead">Le téléphone bébé avance de %1$s. À distance, ses messages sont refusés et aucune alerte n\'arrive. Activez l\'heure automatique dans les réglages des deux téléphones.</string>
+    <string name="parent_clock_behind">Le téléphone bébé retarde de %1$s. À distance, ses messages sont refusés et aucune alerte n\'arrive. Activez l\'heure automatique dans les réglages des deux téléphones.</string>
     <string name="parent_battery_title">Batterie faible du téléphone bébé</string>
     <string name="parent_battery_text">%1$d %% et pas en charge : branchez-le.</string>
     <string name="parent_motion_now">Bébé bouge</string>
@@ -151,6 +155,11 @@
     <string name="parent_halo_unreachable">Injoignable</string>
     <string name="parent_halo_since">depuis %1$s</string>
     <string name="parent_halo_ago">il y a %1$s</string>
+    <string name="parent_halo_paused">En pause</string>
+    <string name="parent_halo_resumes">reprend à %1$s</string>
+    <string name="parent_halo_lullaby">berceuse en cours</string>
+    <string name="parent_halo_talking">un parent parle</string>
+    <string name="parent_halo_clock">heures différentes</string>
     <string name="parent_halo_reconnecting">reconnexion…</string>
     <string name="parent_halo_check">vérifiez le téléphone bébé</string>
     <string name="parent_noise_minute">dernière minute</string>
@@ -170,6 +179,9 @@
     <string name="parent_alert_test_title">Essai d\'alerte</string>
     <string name="parent_alert_test_text">Si vous entendez ceci, les alertes vous réveilleront.</string>
     <string name="parent_alert_channel_description">Pleurs, bruits et perte de liaison avec le téléphone bébé.</string>
+    <string name="parent_alerts_blocked_title">Aucune alerte ne peut sonner</string>
+    <string name="parent_alerts_blocked_text">Les notifications de Babyphone sont coupées sur ce téléphone : ni les pleurs, ni une perte de liaison ne vous préviendront.</string>
+    <string name="parent_watch_refused">« Alertes seules » a besoin des notifications : autorisez-les d\'abord, sinon rien ne vous préviendrait.</string>
     <string name="parent_full_screen_title">L\'écran ne s\'allumera pas pour une alerte</string>
     <string name="parent_full_screen_text">Autorisez l\'affichage en plein écran : un pleur allumera l\'écran, même verrouillé.</string>
     <string name="parent_allow">Autoriser</string>

@@ -76,6 +76,28 @@ class PayloadSealerTest {
     }
 
     @Test
+    fun `des horloges décalées sont signalées, dans les deux sens`() {
+        var babyClock = now + 5 * 60_000
+        val baby = PayloadSealer(SecretKeyAeadCipher(key), clock = { babyClock })
+        assertNull(receiver.open(relay(baby.seal(alert, "bebe_chambre_01", "parent_pierre_01")), "parent_pierre_01"))
+        assertEquals(5 * 60_000L, receiver.clockSkewMs)
+        babyClock = now - 3 * 60_000
+        assertNull(receiver.open(relay(baby.seal(alert, "bebe_chambre_01", "parent_pierre_01")), "parent_pierre_01"))
+        assertEquals(-3 * 60_000L, receiver.clockSkewMs)
+        // Horloge remise à l'heure : les messages passent, l'écart n'est plus signalé.
+        babyClock = now
+        assertNotNull(receiver.open(relay(baby.seal(alert, "bebe_chambre_01", "parent_pierre_01")), "parent_pierre_01"))
+        assertNull(receiver.clockSkewMs)
+    }
+
+    @Test
+    fun `un message d'une autre clé ne peut pas faire croire à des horloges décalées`() {
+        val other = PayloadSealer(SecretKeyAeadCipher(ByteArray(32) { 9 }), clock = { now + 10 * 60_000 })
+        assertNull(receiver.open(relay(other.seal(alert, "bebe_chambre_01", "parent_pierre_01")), "parent_pierre_01"))
+        assertNull(receiver.clockSkewMs)
+    }
+
+    @Test
     fun `une autre clé de lien ne peut pas ouvrir`() {
         val other = PayloadSealer(SecretKeyAeadCipher(ByteArray(32) { 9 }), clock = { now })
         assertNull(other.open(relay(sender.seal(alert, "bebe_chambre_01", "parent_pierre_01")), "parent_pierre_01"))

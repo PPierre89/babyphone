@@ -55,7 +55,14 @@ data class ListenSnapshot(
      * peut être décalée, et le halo comme le journal la comparent à l'horloge d'ici.
      */
     val lastAlert: AlertPayload? = null,
+    /** La chambre est surveillée sans trou depuis ce moment : « Calme depuis… » ne compte jamais une coupure ou une pause. */
+    val watchedSinceMillis: Long? = null,
+    /** À distance, les messages du bébé sont refusés parce que les deux horloges diffèrent (ms, positif s'il avance). */
+    val clockSkewMs: Long? = null,
 )
+
+/** La détection est en pause (berceuse, parent qui parle) : le téléphone bébé n'enverra aucune alerte de bruit. */
+internal fun BabyStatus.isPaused(): Boolean = detectionPaused || lullaby != null
 
 /** Demandes de l'écran au service d'écoute (même processus). */
 sealed interface ParentRequest {

@@ -2,8 +2,11 @@ package fr.penpenic.babyphone.feature.parent
 
 import fr.penpenic.babyphone.core.data.ListenMode
 import fr.penpenic.babyphone.core.network.AlertPayload
+import fr.penpenic.babyphone.core.network.BabyStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ParentScreenLogicTest {
@@ -33,5 +36,22 @@ class ParentScreenLogicTest {
         assertEquals(R.string.parent_halo_audio_connecting, haloTopLine(watching.copy(mode = ListenMode.ALERTS_ONLY, listenNow = true)))
         assertEquals(R.string.parent_halo_listening, haloTopLine(watching.copy(status = ListenStatus.LISTENING)))
         assertNull(haloTopLine(watching.copy(status = ListenStatus.RECONNECTING)))
+    }
+
+    @Test
+    fun `« calme depuis » part de la dernière alerte ou de la reprise de la surveillance`() {
+        val alert = AlertPayload(AlertPayload.KIND_CRY, -25.0, 5_000)
+        val snapshot = ListenSnapshot(status = ListenStatus.WATCHING, startedAtMillis = 0)
+        assertNull("rien reçu du téléphone bébé", calmSince(snapshot))
+        assertEquals(1_000L, calmSince(snapshot.copy(watchedSinceMillis = 1_000)))
+        assertEquals(5_000L, calmSince(snapshot.copy(watchedSinceMillis = 1_000, lastAlert = alert)))
+        assertEquals("berceuse après l'alerte", 9_000L, calmSince(snapshot.copy(watchedSinceMillis = 9_000, lastAlert = alert)))
+    }
+
+    @Test
+    fun `une berceuse ou un parent qui parle met la surveillance en pause`() {
+        assertFalse(BabyStatus().isPaused())
+        assertTrue(BabyStatus(lullaby = "OCEAN", detectionPaused = true).isPaused())
+        assertTrue(BabyStatus(detectionPaused = true).isPaused())
     }
 }

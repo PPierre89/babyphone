@@ -35,6 +35,15 @@ class PayloadSealer(
     private var newest = startFloor
     private var savedAt = 0L
 
+    /**
+     * Écart d'horloge (ms, positif si l'émetteur avance) du dernier message authentique refusé pour sa date,
+     * ou `null` si le dernier message a été accepté. Sert seulement à expliquer une liaison muette : un ancien
+     * message rejoué par le NAS donnerait aussi un écart, il ne doit donc jamais assouplir le contrôle.
+     */
+    @Volatile
+    var clockSkewMs: Long? = null
+        private set
+
     fun seal(message: SignalingMessage, from: String, to: String): SignalingMessage {
         val plain = buildJsonObject {
             put("t", JsonPrimitive(clock()))
@@ -53,7 +62,10 @@ class PayloadSealer(
         val obj = runCatching { json.parseToJsonElement(String(plain)) as? JsonObject }.getOrNull() ?: return null
         val sentAt = obj["t"]?.jsonPrimitive?.longOrNull ?: return null
         val now = clock()
-        if (abs(now - sentAt) > maxSkewMs) return null
+        if (abs(now - sentAt) > maxSkewMs) {
+            clockSkewMs = sentAt - now
+            return null
+        }
         if (sentAt <= startFloor) return null
         val nonce = Secrets.b64(blob.copyOf(NONCE_BYTES))
         synchronized(seen) {
@@ -71,6 +83,7 @@ class PayloadSealer(
                 }
             }
         }
+        clockSkewMs = null
         return message.copy(payload = obj["p"])
     }
 

@@ -79,6 +79,26 @@ internal object ParentAlerts {
         urgent = true,
     )
 
+    /**
+     * Une alerte peut-elle sonner ? Non si les notifications de l'application sont refusées, ou si le canal des
+     * alertes a été coupé ou mis en silencieux dans les réglages du téléphone.
+     */
+    fun canAlert(context: Context): Boolean {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (!manager.areNotificationsEnabled()) return false
+        val channel = manager.getNotificationChannel(CHANNEL_ID) ?: return true // créé à la première alerte
+        return channel.importance >= NotificationManager.IMPORTANCE_DEFAULT
+    }
+
+    /** Réglages à ouvrir quand [canAlert] est faux : ceux du canal s'il est seul en cause, sinon ceux de l'application. */
+    fun alertSettings(context: Context): Intent {
+        val appEnabled = context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+        val action = if (appEnabled) Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS else Settings.ACTION_APP_NOTIFICATION_SETTINGS
+        return Intent(action)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            .apply { if (appEnabled) putExtra(Settings.EXTRA_CHANNEL_ID, CHANNEL_ID) }
+    }
+
     /** Android 14+ : l'affichage plein écran demande une autorisation que l'utilisateur peut retirer. */
     fun fullScreenAllowed(context: Context): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||

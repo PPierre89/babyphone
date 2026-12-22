@@ -113,6 +113,52 @@ class SoundDetectorTest {
         assertEquals(-38.0, detector.noiseFloorDbfs, 3.0)
     }
 
+    /** Pleurs intenses : cris de 1,6 s, inspirations de 0,3 s au niveau [gapDbfs], dans une pièce calme. */
+    private fun intenseCry(seconds: Int, gapDbfs: Double): ShortArray {
+        val random = Random(5)
+        val room = noiseAmplitude(-65.0)
+        val gap = noiseAmplitude(gapDbfs)
+        var phase = 0.0
+        return ShortArray(seconds * rate) { i ->
+            val t = i.toDouble() / rate
+            phase += 2 * PI * (450 + 27 * sin(2 * PI * 1.1 * t)) / rate
+            val white = random.nextDouble() * 2 - 1
+            val v = white * room + if (t % 1.9 < 1.6) 0.04 * (sin(phase) + 0.6 * sin(2 * phase) + 0.4 * sin(3 * phase)) else white * gap
+            (v * 32_767).toInt().coerceIn(-32_768, 32_767).toShort()
+        }
+    }
+
+    @Test
+    fun `des pleurs qui durent alertent jusqu'au bout`() {
+        // Avant : les pleurs devenaient le bruit de fond, deux alertes puis plus rien, et l'écran du parent repassait à « Calme ».
+        val quietRoom = whiteNoise(60.0, noiseAmplitude(-65.0))
+        for (gapDbfs in listOf(-60.0, -40.0)) {
+            val detections = feed(SoundDetector(), quietRoom + intenseCry(240, gapDbfs))
+            assertEquals("inspirations à $gapDbfs dBFS", 8, detections.size)
+            assertTrue(detections.all { it.kind == SoundKind.CRY })
+        }
+    }
+
+    @Test
+    fun `après des pleurs, le bruit de fond redevient celui de la pièce`() {
+        val detector = SoundDetector()
+        feed(detector, whiteNoise(60.0, noiseAmplitude(-65.0)) + intenseCry(120, -40.0) + whiteNoise(120.0, noiseAmplitude(-50.0), seed = 9))
+        assertEquals(-50.0, detector.noiseFloorDbfs, 3.0)
+    }
+
+    @Test
+    fun `un son aigu permanent finit par être appris`() {
+        val detections = feed(SoundDetector(maxHoldMs = 60_000), whiteNoise(60.0, noiseAmplitude(-65.0)) + intenseCry(240, -40.0))
+        assertTrue("${detections.size} alertes", detections.size in 2..4)
+    }
+
+    @Test
+    fun `un bruit continu qui n'est pas un pleur est toujours appris en une minute`() {
+        val detector = SoundDetector()
+        feed(detector, whiteNoise(60.0, noiseAmplitude(-65.0)) + whiteNoise(70.0, noiseAmplitude(-40.0), seed = 3))
+        assertEquals(-40.0, detector.noiseFloorDbfs, 3.0)
+    }
+
     @Test
     fun `micro peu sensible, pleurs à -45 dBFS dans une pièce calme`() {
         // Avec l'ancien seuil fixe (-36 dBFS), ce téléphone n'aurait jamais alerté.

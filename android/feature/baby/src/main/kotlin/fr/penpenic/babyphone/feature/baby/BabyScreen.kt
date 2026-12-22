@@ -339,7 +339,7 @@ private fun DimmedOverlay(state: BabySnapshot, level: SoundLevel, wake: () -> Un
                 track = colors.encre.copy(alpha = 0.06f),
                 marker = dim,
             )
-            Text(stringResource(R.string.baby_dimmed), color = dim, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+            Text(stringResource(if (state.lullaby != null) R.string.baby_dimmed_paused else R.string.baby_dimmed), color = dim, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
             if (state.parentTalking) {
                 Text(stringResource(R.string.baby_parent_talking), color = colors.lavande.copy(alpha = 0.55f), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
             }

@@ -14,6 +14,7 @@
     <string name="baby_level_description">Indicateur de bruit de la chambre</string>
     <string name="baby_parent_talking">Un parent vous parle</string>
     <string name="baby_dimmed">Surveillance active · touchez l\'écran pour afficher les commandes</string>
+    <string name="baby_dimmed_paused">Détection en pause pendant la berceuse · touchez l\'écran pour afficher les commandes</string>
     <string name="baby_screen_on_hint">L\'écran reste allumé, puis s\'assombrit au bout de 30 secondes.</string>
     <string name="baby_background_title">Empêcher la mise en veille</string>
     <string name="baby_background_text">Ce téléphone peut couper la surveillance quand l\'écran s\'éteint. Autorisez l\'activité en arrière-plan pour qu\'elle tienne toute la nuit.</string>

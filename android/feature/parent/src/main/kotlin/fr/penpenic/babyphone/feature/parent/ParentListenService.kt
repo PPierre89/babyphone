@@ -12,6 +12,7 @@ import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -52,9 +53,12 @@ import fr.penpenic.babyphone.core.network.remote.RemoteSignaling
 import fr.penpenic.babyphone.core.network.remote.RemoteState
 import fr.penpenic.babyphone.core.network.tls.PinnedTls
 import fr.penpenic.babyphone.core.network.toMessage
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -80,6 +84,8 @@ import javax.net.ssl.SSLContext
  * - Chemin : d'abord le Wi-Fi (TLS mutuel, clé du bébé épinglée), sinon le NAS s'il est configuré.
  * - Mode écoute continue : le son arrive en permanence. Mode veille : seulement les alertes et l'état,
  *   le son à la demande (« Écouter maintenant », ou le bouton de la notification d'alerte).
+ * - Une liaison ne compte que si le téléphone bébé y donne son état : tant qu'il ne l'a pas fait, ou s'il se tait
+ *   plus de 75 s, l'écran n'affiche pas « Calme » et la liaison est refaite.
  * - Se reconnecte tout seul ; si le bébé reste injoignable plus de 30 s, une notification prioritaire prévient.
  */
 class ParentListenService : LifecycleService() {
@@ -109,6 +115,9 @@ class ParentListenService : LifecycleService() {
     /** Alertes déjà signalées : seulement sur le fil [serial]. */
     private val alerts = AlertDeduplicator()
     private var batteryWarned = false
+
+    /** Périodes réellement surveillées, pour « Calme depuis… » : seulement sur le fil [serial]. */
+    private var watch = WatchClock()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
@@ -186,19 +195,21 @@ class ParentListenService : LifecycleService() {
         var attempt = 0
         var unreachableSince: Long? = null
         var hadLink = false
+        watch = WatchClock()
         while (currentCoroutineContext().isActive) {
             val link = connect(baby, tls)
             if (link != null) {
-                if (hadLink) ParentListenState.update { it.copy(interruptions = it.interruptions + 1) }
-                hadLink = true
-                attempt = 0
-                unreachableSince = null
-                if (reportedLost) {
-                    reportedLost = false
-                    journal.record(JournalKind.BACK, baby.id)
+                runLink(audio, link) {
+                    if (hadLink) ParentListenState.update { it.copy(interruptions = it.interruptions + 1) }
+                    hadLink = true
+                    attempt = 0
+                    unreachableSince = null
+                    if (reportedLost) {
+                        reportedLost = false
+                        journal.record(JournalKind.BACK, baby.id)
+                    }
+                    getSystemService(NotificationManager::class.java).cancel(LOST_NOTIFICATION_ID)
                 }
-                getSystemService(NotificationManager::class.java).cancel(LOST_NOTIFICATION_ID)
-                runLink(audio, link)
             }
             val now = System.currentTimeMillis()
             val since = unreachableSince ?: now.also { unreachableSince = it }
@@ -207,6 +218,7 @@ class ParentListenService : LifecycleService() {
                 it.copy(
                     status = if (unreachable) ListenStatus.UNREACHABLE else ListenStatus.RECONNECTING,
                     transport = null, video = null, latencyMs = null, lossPercent = null, talking = false,
+                    clockSkewMs = hub?.clockSkewMs(baby.id),
                 )
             }
             if (unreachable) {
@@ -280,13 +292,19 @@ class ParentListenService : LifecycleService() {
 
     // --- Une liaison, jusqu'à sa coupure ---
 
-    private suspend fun runLink(audio: WebRtcEngine, link: PeerLink) = coroutineScope {
+    /** @param onAlive appelé une fois, quand le téléphone bébé a donné son état : la liaison sert vraiment. */
+    private suspend fun runLink(audio: WebRtcEngine, link: PeerLink, onAlive: () -> Unit) = coroutineScope {
         val linkScope = this
         val mode = ParentListenState.snapshot.value.mode
         var session: MediaPeerSession? = null
         var sessionJobs = emptyList<Job>()
-        var listenNow = ParentListenState.snapshot.value.listenNow
-        var wantVideo = ParentListenState.snapshot.value.videoRequested
+        var listenNow = false
+        var wantVideo = false
+
+        // Être « en ligne » sur le NAS ne prouve rien : si les messages sont refusés (horloges décalées, clé de lien
+        // périmée), aucune alerte n'arrivera. Seul un état reçu du téléphone bébé établit la liaison.
+        val alive = CompletableDeferred<Boolean>()
+        var heardAt = SystemClock.elapsedRealtime()
 
         /** Sessions abandonnées par le bébé d'affilée : la relance s'espace si le problème persiste. */
         var babyHangups = 0
@@ -374,8 +392,8 @@ class ParentListenService : LifecycleService() {
             }
         }
 
-        ParentListenState.update { it.copy(status = ListenStatus.WATCHING, transport = link.transport) }
-        val requests = launch {
+        // Lancé une fois la liaison prouvée.
+        fun collectRequests() = launch(start = CoroutineStart.UNDISPATCHED) {
             ParentListenState.requests.collect { request ->
                 when (request) {
                     is ParentRequest.ListenNow -> {
@@ -402,8 +420,9 @@ class ParentListenService : LifecycleService() {
                 }
             }
         }
-        val incoming = launch {
+        launch {
             link.incoming.collect { message ->
+                heardAt = SystemClock.elapsedRealtime()
                 when (message.type) {
                     // Une réponse malformée ne doit pas faire tomber le service : on renégocie.
                     SignalingMessage.ANSWER -> try {
@@ -422,38 +441,59 @@ class ParentListenService : LifecycleService() {
                             if (session === ended) startMedia()
                         }
                     }
-                    SignalingMessage.STATUS -> message.decodePayload(BabyStatus.serializer())?.let(::onStatus)
+                    SignalingMessage.STATUS -> {
+                        message.decodePayload(BabyStatus.serializer())?.let(::onStatus)
+                        alive.complete(true)
+                    }
                     SignalingMessage.ALERT -> message.decodePayload(AlertPayload.serializer())?.let { onAlert(it) }
                     SignalingMessage.LEVEL -> message.decodePayload(LevelPayload.serializer())?.let { ParentListenState.onLevel(it) }
                 }
             }
         }
-        val gain = launch {
+        launch {
             store.config.map { it.listenGain }.distinctUntilChanged().collect { session?.setPlaybackGain(it) }
         }
-        val levels = launch {
+        launch {
             ParentListenState.levelsWanted.collect { wanted ->
                 link.send(CommandPayload(action = CommandPayload.LEVELS, on = wanted).toMessage())
             }
         }
         // Notre nom, à chaque connexion et à chaque changement : le téléphone bébé met sa liste à jour.
-        val names = launch {
+        launch {
             store.config.map { it.deviceName }.distinctUntilChanged().collect { name ->
                 link.send(CommandPayload(action = CommandPayload.NAME, name = name).toMessage())
             }
         }
-        startMedia()
-        try {
+        launch {
             link.closed.first { it }
+            alive.complete(false)
+        }
+        // Le téléphone bébé envoie son état toutes les 30 s : au-delà de deux envois manqués, la liaison est morte.
+        launch {
+            while (isActive) {
+                delay(SILENCE_CHECK_MS)
+                if (SystemClock.elapsedRealtime() - heardAt > LINK_SILENCE_MS) link.close()
+            }
+        }
+        try {
+            // Le téléphone bébé donne son état dès la connexion, et en réponse à notre commande `levels`.
+            if (withTimeoutOrNull(FIRST_STATUS_MS) { alive.await() } == true) {
+                onAlive()
+                ParentListenState.update { it.copy(status = ListenStatus.WATCHING, transport = link.transport, clockSkewMs = null) }
+                // Abonnement d'abord, souhaits durables ensuite : aucune demande ne se perd entre les deux.
+                collectRequests()
+                listenNow = ParentListenState.snapshot.value.listenNow
+                wantVideo = ParentListenState.snapshot.value.videoRequested
+                startMedia()
+                link.closed.first { it }
+            }
         } finally {
-            requests.cancel()
-            incoming.cancel()
-            levels.cancel()
-            names.cancel()
-            gain.cancel()
+            watch.blind(System.currentTimeMillis() - (SystemClock.elapsedRealtime() - heardAt))
+            // Tout ce qui vit avec la liaison, relances du son en attente comprises : une relance prévue dans 30 s
+            // retenait sinon la reconnexion, avec un dernier état « Calme » resté à l'écran.
+            linkScope.coroutineContext.cancelChildren()
             audio.setMicrophoneMuted(true)
             ParentListenState.clearLevel()
-            sessionJobs.forEach { it.cancel() }
             session?.close()
             link.close()
         }
@@ -468,7 +508,14 @@ class ParentListenService : LifecycleService() {
     // --- État et alertes ---
 
     private fun onStatus(status: BabyStatus) {
-        ParentListenState.update { it.copy(baby = status) }
+        val now = System.currentTimeMillis()
+        val watchedSince = if (status.isPaused()) {
+            watch.blind(now)
+            null
+        } else {
+            watch.watching(now)
+        }
+        ParentListenState.update { it.copy(baby = status, watchedSinceMillis = watchedSince) }
         // Le téléphone bébé a été renommé : l'accueil, le tableau de bord et les notifications suivent.
         DeviceNames.clean(status.name)?.let { name ->
             val babyId = ParentListenState.snapshot.value.babyId
@@ -529,7 +576,7 @@ class ParentListenService : LifecycleService() {
     private fun notifyLost() = notify(
         LOST_NOTIFICATION_ID,
         getString(R.string.parent_lost_title),
-        getString(R.string.parent_lost_text),
+        getString(if (ParentListenState.snapshot.value.clockSkewMs != null) R.string.parent_lost_clock_text else R.string.parent_lost_text),
         listenAction = false,
         urgent = true,
     )
@@ -607,6 +654,11 @@ class ParentListenService : LifecycleService() {
         private const val MEDIA_RETRY_MS = 2_000L
         private const val MAX_HANGUP_RETRY_MS = 30_000L
         private const val UNREACHABLE_AFTER_MS = 30_000L
+
+        /** Premier état du téléphone bébé sur une nouvelle liaison, puis silence maximal (il parle toutes les 30 s). */
+        private const val FIRST_STATUS_MS = 10_000L
+        private const val LINK_SILENCE_MS = 75_000L
+        private const val SILENCE_CHECK_MS = 5_000L
         private const val MDNS_WAIT_MS = 2_500L
         private const val REMOTE_WAIT_MS = 6_000L
         private const val LOW_BATTERY = 15

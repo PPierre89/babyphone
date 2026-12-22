@@ -20,7 +20,7 @@ La charte s'appuie sur une image : **la lune-berceau**. Un croissant qui porte u
 | `ambre` | la marque, l'action, la veilleuse ; « bruit » dans le halo | bouton principal, sélection, halo « Bruit », barres au-dessus du seuil |
 | `corail` | il faut se lever : pleurs, injoignable, destruction | halo « Pleurs » et « Injoignable », bandeaux d'alerte, « Oublier » |
 | `lavande` | la voix du parent | bouton « Maintenir pour parler », « Un parent vous parle » |
-| `encre-douce` | en attente, secondaire | halo « Connexion… », aides, unités |
+| `encre-douce` | en attente, secondaire | halo « Connexion… » et « En pause » (détection suspendue : jamais `sauge`, personne n'écoute), aides, unités |
 
 Les couleurs qu'il faut distinguer diffèrent aussi en clarté, pas seulement en teinte, et chaque état a son mot : un parent daltonien lit « Pleurs », pas « rouge ».
 

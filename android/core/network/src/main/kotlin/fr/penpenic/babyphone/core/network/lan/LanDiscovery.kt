@@ -7,14 +7,14 @@ import android.os.Build
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
-import java.util.concurrent.Executors
+import java.util.concurrent.Executor
 
 /** Téléphone bébé trouvé sur le Wi-Fi. [id] : identifiant d'appareil annoncé (vérifié ensuite par TLS). */
 data class BabyEndpoint(val name: String, val host: String, val port: Int, val id: String? = null)
 
 /**
  * Annonce et découverte des téléphones bébé sur le Wi-Fi (mDNS / DNS-SD, service `_babyphone._tcp`).
- * Certains routeurs filtrent le multicast : l'écran parent propose aussi une saisie manuelle de l'adresse.
+ * Certains routeurs filtrent le multicast : il reste alors la dernière adresse connue, puis le NAS.
  */
 class LanDiscovery(context: Context) {
 
@@ -41,7 +41,8 @@ class LanDiscovery(context: Context) {
     /** Liste à jour des téléphones bébé visibles, tant que le flux est collecté. */
     fun discover(): Flow<List<BabyEndpoint>> = callbackFlow {
         val found = linkedMapOf<String, BabyEndpoint>()
-        val executor = Executors.newSingleThreadExecutor()
+        val pending = mutableListOf<() -> Unit>()
+        var stopped = false
 
         fun publish() {
             trySend(found.values.toList())
@@ -56,10 +57,11 @@ class LanDiscovery(context: Context) {
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
 
             override fun onServiceFound(info: NsdServiceInfo) {
-                resolve(info, executor) { endpoint ->
+                val cancel = resolve(info) { endpoint ->
                     synchronized(found) { found[endpoint.name] = endpoint }
                     publish()
                 }
+                synchronized(pending) { if (stopped) cancel() else pending += cancel }
             }
 
             override fun onServiceLost(info: NsdServiceInfo) {
@@ -70,13 +72,17 @@ class LanDiscovery(context: Context) {
         nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
         awaitClose {
             val _ = runCatching { nsd.stopServiceDiscovery(listener) }
-            executor.shutdown()
+            synchronized(pending) {
+                stopped = true
+                pending.forEach { it() }
+            }
         }
     }
 
-    private fun resolve(info: NsdServiceInfo, executor: java.util.concurrent.Executor, onResolved: (BabyEndpoint) -> Unit) {
+    /** @return de quoi abandonner la résolution si la recherche s'arrête avant la réponse. */
+    private fun resolve(info: NsdServiceInfo, onResolved: (BabyEndpoint) -> Unit): () -> Unit {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            nsd.registerServiceInfoCallback(info, executor, object : NsdManager.ServiceInfoCallback {
+            val callback = object : NsdManager.ServiceInfoCallback {
                 override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) = Unit
                 override fun onServiceUpdated(resolved: NsdServiceInfo) {
                     val host = resolved.hostAddresses.firstOrNull { isPrivateLanAddress(it) } ?: return
@@ -85,10 +91,13 @@ class LanDiscovery(context: Context) {
                 }
                 override fun onServiceLost() = Unit
                 override fun onServiceInfoCallbackUnregistered() = Unit
-            })
-        } else {
-            resolveLegacy(info, onResolved)
+            }
+            nsd.registerServiceInfoCallback(info, DIRECT, callback)
+            // Déjà désinscrit après une réponse : Android lève une exception, sans conséquence.
+            return { val _ = runCatching { nsd.unregisterServiceInfoCallback(callback) } }
         }
+        resolveLegacy(info, onResolved)
+        return {}
     }
 
     @Suppress("DEPRECATION") // remplacé par registerServiceInfoCallback à partir d'Android 14
@@ -112,5 +121,13 @@ class LanDiscovery(context: Context) {
     companion object {
         const val SERVICE_TYPE = "_babyphone._tcp."
         private const val ATTR_ID = "id"
+
+        /**
+         * Réponses d'Android traitées sur son propre fil (elles ne font que publier une adresse). Surtout pas un
+         * exécuteur fermé à la fin de la recherche : Android a encore des réponses à y livrer (confirmation de la
+         * désinscription, service résolu trop tard), le refus de l'exécuteur remonte dans le fil du système
+         * et l'application s'arrête.
+         */
+        private val DIRECT = Executor { it.run() }
     }
 }

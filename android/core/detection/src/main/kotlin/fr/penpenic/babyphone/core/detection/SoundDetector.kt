@@ -22,6 +22,9 @@ data class Detection(val kind: SoundKind, val levelDbfs: Double, val cryRatio: D
  *    seuil fixe en dBFS dépend trop de son gain. Le seuil reste entre [MIN_THRESHOLD] et [MAX_THRESHOLD].
  *    On continue si au moins [loudFraction] des fenêtres des [historyMs] dernières millisecondes
  *    sont bruyantes : les inspirations entre deux cris ne remettent pas le compteur à zéro.
+ *    Pendant des pleurs, le bruit de fond ne peut que baisser : des pleurs presque ininterrompus deviendraient
+ *    sinon leur propre bruit de fond, et les alertes s'arrêteraient au bout de 30 s. Ce gel tient [floorHoldMs]
+ *    après chaque détection de pleurs, et au plus [maxHoldMs] d'affilée (un son aigu permanent finit par être appris).
  * 2. **Hauteur** : sur les fenêtres bruyantes, autocorrélation normalisée pour trouver la fréquence
  *    fondamentale. Les pleurs d'un nourrisson sont nettement voisés entre 250 et 900 Hz (un adulte
  *    parle plutôt entre 85 et 255 Hz, un choc ou un souffle n'a pas de hauteur nette).
@@ -36,12 +39,18 @@ class SoundDetector(
     private val cryFraction: Double = 0.3,
     private val cooldownMs: Long = 30_000,
     floorWindowMs: Int = 60_000,
+    private val floorHoldMs: Long = 60_000,
+    private val maxHoldMs: Long = 30 * 60_000,
 ) {
     private val windows = ArrayDeque<Pair<Boolean, Boolean>>() // (bruyante, voisée dans la bande des pleurs)
     private var buffer = DoubleArray(0)
     private var filled = 0
     private var rate = 0
     private var msSinceTrigger = Long.MAX_VALUE / 2
+
+    // Épisode de pleurs en cours : temps depuis la dernière détection de pleurs, et depuis la première.
+    private var msSinceCry = Long.MAX_VALUE / 2
+    private var cryEpisodeMs = 0L
 
     // Bruit de fond : histogramme des niveaux (1 dB par case) sur une fenêtre glissante.
     private val ring = IntArray(floorWindowMs / WINDOW_MS)
@@ -105,6 +114,8 @@ class SoundDetector(
 
     private fun onWindow(): Detection? {
         msSinceTrigger += WINDOW_MS
+        msSinceCry += WINDOW_MS
+        cryEpisodeMs = if (msSinceCry <= floorHoldMs) cryEpisodeMs + WINDOW_MS else 0
         val level = dbfs(buffer)
         learnFloor(level)
         if (ringCount < WARM_UP_WINDOWS) return null
@@ -121,10 +132,15 @@ class SoundDetector(
         val cryRatio = windows.count { it.second }.toDouble() / loudCount
         msSinceTrigger = 0
         windows.clear()
-        return Detection(if (cryRatio >= cryFraction) SoundKind.CRY else SoundKind.NOISE, level, cryRatio)
+        val kind = if (cryRatio >= cryFraction) SoundKind.CRY else SoundKind.NOISE
+        if (kind == SoundKind.CRY) msSinceCry = 0
+        return Detection(kind, level, cryRatio)
     }
 
-    /** 20e centile des niveaux de la fenêtre glissante : peu sensible aux pleurs eux-mêmes (entrecoupés de silences). */
+    /**
+     * 20e centile des niveaux de la fenêtre glissante. Des pleurs entrecoupés de silences le déplacent peu ; pour
+     * les autres (cris longs, inspirations bruyantes, écho de la pièce), il ne monte pas pendant l'épisode.
+     */
     private fun learnFloor(level: Double) {
         val bin = (level + 120).toInt().coerceIn(0, HISTOGRAM_BINS - 1)
         if (ringCount == ring.size) histogram[ring[ringPos]]-- else ringCount++
@@ -136,7 +152,9 @@ class SoundDetector(
         for (b in histogram.indices) {
             seen += histogram[b]
             if (seen >= target) {
-                noiseFloorDbfs = b - 120.0
+                val floor = b - 120.0
+                val held = msSinceCry <= floorHoldMs && cryEpisodeMs <= maxHoldMs
+                if (!held || floor < noiseFloorDbfs) noiseFloorDbfs = floor
                 return
             }
         }
