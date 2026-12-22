@@ -10,7 +10,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
-import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
@@ -46,8 +45,11 @@ import fr.penpenic.babyphone.core.network.SignalingMessage
 import fr.penpenic.babyphone.core.network.Transport
 import fr.penpenic.babyphone.core.network.decodePayload
 import fr.penpenic.babyphone.core.network.lan.BabyEndpoint
+import fr.penpenic.babyphone.core.network.lan.LanAddress
 import fr.penpenic.babyphone.core.network.lan.LanDiscovery
 import fr.penpenic.babyphone.core.network.lan.LanSignalingClient
+import fr.penpenic.babyphone.core.network.lan.WifiAwake
+import fr.penpenic.babyphone.core.network.lan.WifiPresence
 import fr.penpenic.babyphone.core.network.remote.PrefsReplayFloor
 import fr.penpenic.babyphone.core.network.remote.RemoteLinkHub
 import fr.penpenic.babyphone.core.network.remote.RemoteSignaling
@@ -58,7 +60,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -71,6 +75,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.webrtc.AudioTrack
@@ -86,8 +91,9 @@ import javax.net.ssl.SSLContext
  * - Mode écoute continue : le son arrive en permanence. Mode veille : seulement les alertes et l'état,
  *   le son à la demande (« Écouter maintenant », ou le bouton de la notification d'alerte).
  * - Une liaison ne compte que si le téléphone bébé y donne son état : tant qu'il ne l'a pas fait, ou s'il se tait
- *   plus de 75 s, l'écran n'affiche pas « Calme » et la liaison est refaite.
- * - Se reconnecte tout seul ; si le bébé reste injoignable plus de 30 s, une notification prioritaire prévient.
+ *   plus de 45 s, l'écran n'affiche pas « Calme » et la liaison est refaite.
+ * - Se reconnecte tout seul ; sans nouvelles du bébé depuis plus de 30 s, une notification prioritaire prévient.
+ * - Passé par le NAS, il revient au Wi-Fi dès que le téléphone bébé y répond.
  */
 class ParentListenService : LifecycleService() {
 
@@ -111,7 +117,11 @@ class ParentListenService : LifecycleService() {
     private var hub: RemoteLinkHub? = null
     private var remoteKey: Pair<String, String>? = null
     private var wakeLock: PowerManager.WakeLock? = null
-    private var wifiLock: WifiManager.WifiLock? = null
+    private val wifiAwake by lazy { WifiAwake(this, "babyphone:listen") }
+    private val wifi by lazy { WifiPresence(this) }
+
+    /** Liaison Wi-Fi ouverte pendant une écoute par le NAS : elle prend la suite. Seulement sur le fil [serial]. */
+    private var upgrade: PeerLink? = null
 
     /** Alertes déjà signalées : seulement sur le fil [serial]. */
     private val alerts = AlertDeduplicator()
@@ -146,7 +156,14 @@ class ParentListenService : LifecycleService() {
             stopSelf()
             return START_NOT_STICKY
         }
-        startInForeground(mode)
+        if (!startInForeground(mode)) {
+            // Relancé par le système en arrière-plan, sans exemption de batterie : Android refuse. L'exception arrêtait
+            // l'application sans un mot, et le parent dormait sans babyphone. Il faut le réveiller pour le lui dire.
+            ParentAlerts.post(this, STOPPED_NOTIFICATION_ID, getString(R.string.parent_stopped_title), getString(R.string.parent_stopped_text), urgent = true)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        getSystemService(NotificationManager::class.java).cancel(STOPPED_NOTIFICATION_ID)
         acquireLocks()
         loop?.cancel()
         ParentListenState.update {
@@ -178,13 +195,24 @@ class ParentListenService : LifecycleService() {
 
     override fun onDestroy() {
         journalBaby?.let { journal.record(JournalKind.STOP, it) }
-        loop?.cancel()
         remote?.stop()
-        microphone?.dispose()
-        engine?.dispose()
         ParentListenState.eglBase = null
         releaseLocks()
-        getSystemService(NotificationManager::class.java).cancel(LOST_NOTIFICATION_ID)
+        // Le moteur audio n'est détruit qu'une fois la session en cours refermée : l'inverse faisait planter WebRTC.
+        // Hors du fil principal, et hors de la portée du service, qui se termine ici.
+        val running = loop
+        val mic = microphone
+        val audio = engine
+        CoroutineScope(serial).launch {
+            running?.cancelAndJoin()
+            upgrade?.close()
+            mic?.dispose()
+            audio?.dispose()
+        }
+        getSystemService(NotificationManager::class.java).apply {
+            cancel(LOST_NOTIFICATION_ID)
+            cancel(MIC_NOTIFICATION_ID)
+        }
         ParentListenState.reset()
         super.onDestroy()
     }
@@ -199,17 +227,21 @@ class ParentListenService : LifecycleService() {
         startRemote(baby)
         val tls = PinnedTls.context(identity) { key -> Secrets.b64(key) == baby.publicKey }
         var attempt = 0
-        var unreachableSince: Long? = null
+        /** Dernier signe de vie du téléphone bébé (horloge monotone, ms), ou premier essai s'il n'a jamais répondu. */
+        var heardAt: Long? = null
         var hadLink = false
+        var switching = false
         watch = WatchClock()
         while (currentCoroutineContext().isActive) {
-            val link = connect(baby, tls)
+            val link = upgrade?.takeUnless { it.closed.value } ?: connect(baby, tls)
+            upgrade = null
+            var lostAt: Long? = null
             if (link != null) {
-                runLink(audio, link) {
-                    if (hadLink) ParentListenState.update { it.copy(interruptions = it.interruptions + 1) }
+                lostAt = runLink(audio, link, { lanLink(baby, tls) }) {
+                    // Le passage du NAS au Wi-Fi est voulu : ce n'est pas une coupure.
+                    if (hadLink && !switching) ParentListenState.update { it.copy(interruptions = it.interruptions + 1) }
                     hadLink = true
                     attempt = 0
-                    unreachableSince = null
                     if (reportedLost) {
                         reportedLost = false
                         journal.record(JournalKind.BACK, baby.id)
@@ -217,9 +249,15 @@ class ParentListenService : LifecycleService() {
                     getSystemService(NotificationManager::class.java).cancel(LOST_NOTIFICATION_ID)
                 }
             }
-            val now = System.currentTimeMillis()
-            val since = unreachableSince ?: now.also { unreachableSince = it }
-            val unreachable = now - since >= UNREACHABLE_AFTER_MS
+            if (lostAt != null) heardAt = lostAt
+            // Voulu seulement si la liaison quittée servait : après une vraie coupure, l'interruption compte.
+            switching = upgrade != null && lostAt != null
+            if (upgrade != null) continue
+            val now = SystemClock.elapsedRealtime()
+            // Compté depuis le dernier signe de vie, et non depuis la fermeture de la liaison, qui vient 20 à 30 s plus
+            // tard. Une liaison qui vient de tomber a droit à un essai avant l'alerte.
+            val since = heardAt ?: now.also { heardAt = it }
+            val unreachable = lostAt == null && now - since >= UNREACHABLE_AFTER_MS
             ParentListenState.update {
                 it.copy(
                     status = if (unreachable) ListenStatus.UNREACHABLE else ListenStatus.RECONNECTING,
@@ -239,10 +277,30 @@ class ParentListenService : LifecycleService() {
     // --- Connexion : Wi-Fi d'abord, NAS ensuite ---
 
     private suspend fun connect(baby: PairedDevice, tls: SSLContext): PeerLink? {
-        suspend fun tryLan(endpoint: BabyEndpoint): PeerLink? = try {
-            withContext(Dispatchers.IO) { LanSignalingClient.connect(endpoint.host, endpoint.port, tls, baby.id, lifecycleScope) }
-        } catch (e: IOException) {
-            null
+        if (baby.serverUrl == null) return lanLink(baby, tls)
+        return firstLink(
+            scope = lifecycleScope + serial,
+            // Sans Wi-Fi, l'essai local a encore un sens (partage de connexion), mais on ne l'attend pas.
+            headStartMs = if (wifi.isPresent()) LAN_HEAD_START_MS else 0,
+            preferred = { lanLink(baby, tls) },
+            fallback = { remoteLink(baby.id) },
+            discard = { it.close() },
+        )
+    }
+
+    /** @param paired tel qu'au début de l'écoute : l'adresse a pu changer depuis, on relit la dernière connue. */
+    private suspend fun lanLink(paired: PairedDevice, tls: SSLContext): PeerLink? {
+        val baby = store.current().device(paired.id) ?: paired
+        suspend fun tryLan(endpoint: BabyEndpoint): PeerLink? {
+            var opened: PeerLink? = null
+            return try {
+                withContext(Dispatchers.IO) { LanSignalingClient.connect(endpoint.host, endpoint.port, tls, baby.id, lifecycleScope).also { opened = it } }
+            } catch (e: IOException) {
+                null
+            } catch (e: CancellationException) {
+                opened?.close() // aboutie après l'abandon : personne ne la lirait
+                throw e
+            }
         }
         // Dernière adresse connue d'abord (cas le plus fréquent, immédiat), puis annonce mDNS si elle a changé.
         val host = baby.lanHost
@@ -256,15 +314,16 @@ class ParentListenService : LifecycleService() {
                 return link
             }
         }
-        val remoteHub = hub ?: return null
-        return withTimeoutOrNull(REMOTE_WAIT_MS) {
-            var link: PeerLink? = remoteHub.linkFor(baby.id)
-            while (link == null) {
-                delay(250)
-                link = remoteHub.linkFor(baby.id)
-            }
-            link
+        return null
+    }
+
+    private suspend fun remoteLink(babyId: String): PeerLink? = withTimeoutOrNull(REMOTE_WAIT_MS) {
+        var link: PeerLink? = hub?.linkFor(babyId)
+        while (link == null) {
+            delay(250)
+            link = hub?.linkFor(babyId)
         }
+        link
     }
 
     /** Annonce mDNS du téléphone bébé : son adresse peut changer après un redémarrage de la box. */
@@ -298,8 +357,12 @@ class ParentListenService : LifecycleService() {
 
     // --- Une liaison, jusqu'à sa coupure ---
 
-    /** @param onAlive appelé une fois, quand le téléphone bébé a donné son état : la liaison sert vraiment. */
-    private suspend fun runLink(audio: WebRtcEngine, link: PeerLink, onAlive: () -> Unit) = coroutineScope {
+    /**
+     * @param lan tente une liaison par le Wi-Fi, pour quitter le NAS dès que possible.
+     * @param onAlive appelé une fois, quand le téléphone bébé a donné son état : la liaison sert vraiment.
+     * @return dernier signe de vie du téléphone bébé (horloge monotone, ms), ou `null` s'il n'en a donné aucun.
+     */
+    private suspend fun runLink(audio: WebRtcEngine, link: PeerLink, lan: suspend () -> PeerLink?, onAlive: () -> Unit): Long? = coroutineScope {
         val linkScope = this
         val mode = ParentListenState.snapshot.value.mode
         var session: MediaPeerSession? = null
@@ -307,10 +370,15 @@ class ParentListenService : LifecycleService() {
         var listenNow = false
         var wantVideo = false
 
+        /** Session ouverte pour l'écoute renforcée : le bébé y transmet aussi les sons très faibles. */
+        var boosted = false
+
         // Être « en ligne » sur le NAS ne prouve rien : si les messages sont refusés (horloges décalées, clé de lien
         // périmée), aucune alerte n'arrivera. Seul un état reçu du téléphone bébé établit la liaison.
         val alive = CompletableDeferred<Boolean>()
         var heardAt = SystemClock.elapsedRealtime()
+        var mute = false
+        var lastHeard: Long? = null
 
         /** Sessions abandonnées par le bébé d'affilée : la relance s'espace si le problème persiste. */
         var babyHangups = 0
@@ -331,8 +399,10 @@ class ParentListenService : LifecycleService() {
             if (!wantMedia()) return
             val ice = if (link.transport == Transport.REMOTE) (remote?.state?.value as? RemoteState.Online)?.iceServers.orEmpty() else emptyList()
             val media = MediaPeerSession(audio, ice, link::send)
-            media.setPlaybackGain(store.current().listenGain)
+            val gain = store.current().listenGain
+            media.setPlaybackGain(gain)
             session = media
+            boosted = gain > 1.0
 
             // Relance dans la portée de la liaison : celle de la session va être annulée.
             fun restart(afterMs: Long) = linkScope.launch {
@@ -389,7 +459,7 @@ class ParentListenService : LifecycleService() {
                 },
             )
             try {
-                media.startAsListener(video = wantVideo, talkback = true)
+                media.startAsListener(video = wantVideo, talkback = true, everySound = boosted)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -448,7 +518,7 @@ class ParentListenService : LifecycleService() {
                         }
                     }
                     SignalingMessage.STATUS -> {
-                        message.decodePayload(BabyStatus.serializer())?.let(::onStatus)
+                        message.decodePayload(BabyStatus.serializer())?.let { onStatus(it) }
                         alive.complete(true)
                     }
                     SignalingMessage.ALERT -> message.decodePayload(AlertPayload.serializer())?.let { onAlert(it) }
@@ -457,7 +527,10 @@ class ParentListenService : LifecycleService() {
             }
         }
         launch {
-            store.config.map { it.listenGain }.distinctUntilChanged().collect { session?.setPlaybackGain(it) }
+            store.config.map { it.listenGain }.distinctUntilChanged().collect { gain ->
+                session?.setPlaybackGain(gain)
+                if (session != null && boosted != gain > 1.0) startMedia()
+            }
         }
         launch {
             ParentListenState.levelsWanted.collect { wanted ->
@@ -474,11 +547,32 @@ class ParentListenService : LifecycleService() {
             link.closed.first { it }
             alive.complete(false)
         }
-        // Le téléphone bébé envoie son état toutes les 30 s : au-delà de deux envois manqués, la liaison est morte.
+        // Le téléphone bébé envoie son état toutes les 30 s. S'il en manque un, on le redemande (il répond à `levels`
+        // par son état) ; toujours rien, la liaison est morte.
         launch {
             while (isActive) {
                 delay(SILENCE_CHECK_MS)
-                if (SystemClock.elapsedRealtime() - heardAt > LINK_SILENCE_MS) link.close()
+                val silent = SystemClock.elapsedRealtime() - heardAt
+                if (silent > LINK_SILENCE_MS) {
+                    mute = true
+                    link.close()
+                } else if (silent > ASK_AGAIN_MS) {
+                    link.send(CommandPayload(action = CommandPayload.LEVELS, on = ParentListenState.levelsWanted.value).toMessage())
+                }
+            }
+        }
+        // Passé par le NAS : retour au Wi-Fi dès qu'il y en a un et que le téléphone bébé y répond.
+        if (link.transport == Transport.REMOTE) launch {
+            wifi.current().collectLatest { network ->
+                if (network == null) return@collectLatest
+                var tries = 0
+                while (isActive) {
+                    delay(LAN_RETRY_MS[minOf(tries++, LAN_RETRY_MS.lastIndex)])
+                    upgrade = lan() ?: continue
+                    stopMedia() // le téléphone bébé libère cette session sans attendre
+                    link.close()
+                    break
+                }
             }
         }
         try {
@@ -492,9 +586,10 @@ class ParentListenService : LifecycleService() {
                 wantVideo = ParentListenState.snapshot.value.videoRequested
                 startMedia()
                 link.closed.first { it }
+                lastHeard = if (mute) heardAt else SystemClock.elapsedRealtime() - link.silentForMs()
             }
         } finally {
-            watch.blind(System.currentTimeMillis() - (SystemClock.elapsedRealtime() - heardAt))
+            if (upgrade == null) watch.blind(System.currentTimeMillis() - (SystemClock.elapsedRealtime() - heardAt))
             // Tout ce qui vit avec la liaison, relances du son en attente comprises : une relance prévue dans 30 s
             // retenait sinon la reconnexion, avec un dernier état « Calme » resté à l'écran.
             linkScope.coroutineContext.cancelChildren()
@@ -503,6 +598,7 @@ class ParentListenService : LifecycleService() {
             session?.close()
             link.close()
         }
+        lastHeard
     }
 
     private fun microphoneTrack(audio: WebRtcEngine): AudioTrack =
@@ -513,8 +609,11 @@ class ParentListenService : LifecycleService() {
 
     // --- État et alertes ---
 
-    private fun onStatus(status: BabyStatus) {
+    private suspend fun onStatus(received: BabyStatus) {
         val now = System.currentTimeMillis()
+        // Fin de la berceuse sur l'horloge de ce téléphone : celle du téléphone bébé peut être décalée.
+        val status = received.lullabyLeftMs?.let { received.copy(lullabyEndsAtMillis = now + it) } ?: received
+        val before = ParentListenState.snapshot.value.baby
         val watchedSince = if (status.isPaused()) {
             watch.blind(now)
             null
@@ -522,6 +621,16 @@ class ParentListenService : LifecycleService() {
             watch.watching(now)
         }
         ParentListenState.update { it.copy(baby = status, watchedSinceMillis = watchedSince) }
+        if (status.micLost && before?.micLost != true) {
+            ParentListenState.clearLevel() // la dernière mesure ne dit plus rien de la chambre
+            notify(MIC_NOTIFICATION_ID, getString(R.string.parent_mic_lost_title), getString(R.string.parent_mic_lost_text), listenAction = false, urgent = true)
+        } else if (!status.micLost && before?.micLost != false) {
+            getSystemService(NotificationManager::class.java).cancel(MIC_NOTIFICATION_ID)
+        }
+        LanAddress.parse(status.lan)?.let { lan ->
+            val baby = ParentListenState.snapshot.value.babyId?.let { store.current().device(it) }
+            if (baby != null && (baby.lanHost != lan.host || baby.lanPort != lan.port)) store.upsert(baby.copy(lanHost = lan.host, lanPort = lan.port))
+        }
         // Le téléphone bébé a été renommé : l'accueil, le tableau de bord et les notifications suivent.
         DeviceNames.clean(status.name)?.let { name ->
             val babyId = ParentListenState.snapshot.value.babyId
@@ -615,22 +724,28 @@ class ParentListenService : LifecycleService() {
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "babyphone:listen")
                 .apply { acquire() }
         }
-        if (wifiLock?.isHeld != true) {
-            wifiLock = getSystemService(WifiManager::class.java).createWifiLock(wifiLockMode(), "babyphone:listen").apply { acquire() }
-        }
+        wifiAwake.acquire()
     }
 
     private fun releaseLocks() {
         wakeLock?.takeIf { it.isHeld }?.release()
-        wifiLock?.takeIf { it.isHeld }?.release()
+        wifiAwake.release()
     }
 
-    private fun startInForeground(mode: ListenMode) {
+    /** @return `false` si Android refuse le service au premier plan (relance depuis l'arrière-plan). */
+    private fun startInForeground(mode: ListenMode): Boolean {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL_ID, getString(R.string.parent_channel_name), NotificationManager.IMPORTANCE_LOW),
         )
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, ongoingNotification(mode, filter = null), type)
+        return try {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, ongoingNotification(mode, filter = null), type)
+            true
+        } catch (e: SecurityException) {
+            false
+        } catch (e: IllegalStateException) {
+            false // ForegroundServiceStartNotAllowedException (Android 12+)
+        }
     }
 
     /** @param filter alertes choisies par le parent : la notification ne promet que ce qui arrivera. `null` : pas encore lu. */
@@ -663,6 +778,8 @@ class ParentListenService : LifecycleService() {
         private const val LOST_NOTIFICATION_ID = 3
         private const val ALERT_NOTIFICATION_ID = 4
         private const val BATTERY_NOTIFICATION_ID = 5
+        private const val STOPPED_NOTIFICATION_ID = 7
+        private const val MIC_NOTIFICATION_ID = 8
         private const val STATS_INTERVAL_MS = 2_000L
 
         /** Une session audio doit s'établir en 20 s ; interrompue plus de 15 s, elle est relancée. */
@@ -674,10 +791,15 @@ class ParentListenService : LifecycleService() {
 
         /** Premier état du téléphone bébé sur une nouvelle liaison, puis silence maximal (il parle toutes les 30 s). */
         private const val FIRST_STATUS_MS = 10_000L
-        private const val LINK_SILENCE_MS = 75_000L
+        private const val ASK_AGAIN_MS = 35_000L
+        private const val LINK_SILENCE_MS = 45_000L
         private const val SILENCE_CHECK_MS = 5_000L
         private const val MDNS_WAIT_MS = 2_500L
         private const val REMOTE_WAIT_MS = 6_000L
+
+        /** Avance laissée au Wi-Fi sur le NAS, puis essais de retour au Wi-Fi pendant une écoute par le NAS. */
+        private const val LAN_HEAD_START_MS = 3_000L
+        private val LAN_RETRY_MS = longArrayOf(3_000, 30_000, 120_000, 300_000)
         private const val LOW_BATTERY = 15
         private val BACKOFF_MS = longArrayOf(500, 1_000, 2_000, 5_000, 10_000)
         private const val EXTRA_BABY = "baby"
@@ -697,8 +819,4 @@ class ParentListenService : LifecycleService() {
         }
     }
 }
-
-@Suppress("DEPRECATION")
-private fun wifiLockMode(): Int =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF
 

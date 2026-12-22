@@ -27,6 +27,9 @@ interface PeerLink {
     /** Passe à `true` une fois la liaison fermée, quelle qu'en soit la raison. */
     val closed: StateFlow<Boolean>
 
+    /** Depuis combien de temps (ms) rien n'a été reçu de ce pair, battements de cœur compris. */
+    fun silentForMs(): Long
+
     fun send(message: SignalingMessage): Boolean
     fun close()
 }

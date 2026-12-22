@@ -92,6 +92,7 @@ class RemoteLinkHub(
 
     private fun RemotePeerLink.deliver(message: SignalingMessage) {
         val opened = sealer.open(message, myId) ?: return
+        heardAt = clock()
         inbox.trySend(Queued(clock(), opened))
     }
 
@@ -106,6 +107,13 @@ class RemoteLinkHub(
         // le NAS (anciens états, anciennes alertes). On garde les plus récents et on jette les messages périmés.
         val inbox = Channel<Queued>(capacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
         private val _closed = MutableStateFlow(false)
+
+        /** Dernier message valide (horloge monotone, ms). */
+        @Volatile
+        var heardAt = clock()
+
+        override fun silentForMs(): Long = clock() - heardAt
+
         override val incoming: Flow<SignalingMessage> = inbox.receiveAsFlow()
             .filter { clock() - it.atMs <= maxQueueAgeMs }
             .map { it.message }

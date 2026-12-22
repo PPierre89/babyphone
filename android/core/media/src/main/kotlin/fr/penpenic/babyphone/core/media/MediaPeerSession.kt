@@ -119,8 +119,9 @@ class MediaPeerSession(
      * Côté parent : propose une session.
      * @param video demande l'image de la caméra du bébé.
      * @param talkback prépare un canal pour parler au bébé (le micro ne s'ouvre qu'avec [setTalking]).
+     * @param everySound écoute renforcée : le bébé transmet aussi les sons très faibles (voir [OpusTuning]).
      */
-    suspend fun startAsListener(video: Boolean, talkback: Boolean) {
+    suspend fun startAsListener(video: Boolean, talkback: Boolean, everySound: Boolean = false) {
         val direction = if (talkback) RtpTransceiver.RtpTransceiverDirection.SEND_RECV else RtpTransceiver.RtpTransceiverDirection.RECV_ONLY
         audioTransceiver = peer.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO, RtpTransceiver.RtpTransceiverInit(direction))
         if (video) {
@@ -130,7 +131,7 @@ class MediaPeerSession(
             )
         }
         // Les réglages Opus de l'offre s'appliquent au son que le bébé nous envoie (voir [OpusTuning]).
-        val offer = peer.awaitCreate(offer = true).tunedForBabyphone()
+        val offer = peer.awaitCreate(offer = true).tunedForBabyphone(everySound)
         peer.awaitSetLocal(offer)
         val _ = send(SignalingMessage(type = SignalingMessage.OFFER, payload = offer.toJson()))
     }
@@ -204,7 +205,7 @@ class MediaPeerSession(
 
         fun SessionDescription.toJson() = buildJsonObject { put("sdp", JsonPrimitive(description)) }
 
-        fun SessionDescription.tunedForBabyphone() = SessionDescription(type, OpusTuning.apply(description))
+        fun SessionDescription.tunedForBabyphone(everySound: Boolean = false) = SessionDescription(type, OpusTuning.apply(description, everySound))
 
         fun sessionDescription(type: SessionDescription.Type, payload: JsonObject) =
             SessionDescription(type, payload.getValue("sdp").jsonPrimitive.content)

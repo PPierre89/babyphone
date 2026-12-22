@@ -47,7 +47,7 @@ Répéter 5 fois. **Réussi si la moyenne est inférieure à 500 ms.** Noter aus
 | --- | --- |
 | Couper le Wi-Fi du téléphone parent 10 s, puis le rétablir | « Coupure, reconnexion… », puis retour à « À l'écoute » sans rien toucher ; compteur de coupures +1 |
 | Couper le Wi-Fi du téléphone bébé plus de 30 s | Notification prioritaire « Téléphone bébé injoignable » sur le parent |
-| Arrêter la surveillance sur le téléphone bébé | Même notification au bout de 30 s |
+| Arrêter la surveillance sur le téléphone bébé | Même notification au bout de 30 à 40 s |
 | Redémarrer la box | Reconnexion automatique une fois le Wi-Fi revenu |
 | Deux téléphones parents en même temps | Les deux entendent ; le bébé affiche « 2 parents à l'écoute » |
 

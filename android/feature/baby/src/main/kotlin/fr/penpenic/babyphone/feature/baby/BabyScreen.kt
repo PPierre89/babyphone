@@ -254,7 +254,8 @@ private fun MonitorHero(state: BabySnapshot) {
     val colors = Babyphone.colors
     Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SigneLumineux()
-        Text(stringResource(R.string.baby_monitoring), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+        Text(stringResource(if (state.micLost) R.string.baby_mic_lost else R.string.baby_monitoring), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+        if (state.micLost) Text(stringResource(R.string.baby_mic_lost_hint), style = MaterialTheme.typography.bodyMedium, color = colors.corail, textAlign = TextAlign.Center)
         val listeners = state.localListeners + state.remoteListeners
         Text(
             buildString {
@@ -285,7 +286,9 @@ private fun EtatLigne(icone: ImageVector, texte: String, couleur: Color) {
 
 /** Le niveau de bruit (l'horizon) et la dernière détection. */
 @Composable
-private fun MonitorLevel(state: BabySnapshot, level: SoundLevel) {
+private fun MonitorLevel(state: BabySnapshot, latest: SoundLevel) {
+    // Micro muet : la dernière mesure ne dit plus rien de la chambre.
+    val level = if (state.micLost) SoundLevel() else latest
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         LevelMeter(level, stringResource(R.string.baby_level_description))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -293,7 +296,7 @@ private fun MonitorLevel(state: BabySnapshot, level: SoundLevel) {
                 state.lastDetectionAtMillis?.let { at ->
                     val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(at))
                     if (state.lastDetectionKind == SoundKind.CRY) stringResource(R.string.baby_last_cry, time) else stringResource(R.string.baby_last_noise, time)
-                } ?: stringResource(R.string.baby_no_trigger),
+                } ?: if (state.micLost) "" else stringResource(R.string.baby_no_trigger),
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.weight(1f),
             )
@@ -304,7 +307,7 @@ private fun MonitorLevel(state: BabySnapshot, level: SoundLevel) {
                 )
             }
         }
-        Aide(stringResource(R.string.baby_level, level.db.roundToInt(), (level.thresholdDbfs ?: 0.0).roundToInt()))
+        if (!state.micLost) Aide(stringResource(R.string.baby_level, level.db.roundToInt(), (level.thresholdDbfs ?: 0.0).roundToInt()))
     }
 }
 
@@ -328,7 +331,8 @@ private fun WindowEffects(keepScreenOn: Boolean, brightness: Float?) {
  * La surveillance continue ; un appui réaffiche les commandes.
  */
 @Composable
-private fun DimmedOverlay(state: BabySnapshot, level: SoundLevel, wake: () -> Unit) {
+private fun DimmedOverlay(state: BabySnapshot, latest: SoundLevel, wake: () -> Unit) {
+    val level = if (state.micLost) SoundLevel() else latest
     val colors = Babyphone.colors
     Box(Modifier.fillMaxSize().background(colors.noirVeille).clickable(onClick = wake), contentAlignment = Alignment.BottomCenter) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 48.dp), verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -343,7 +347,12 @@ private fun DimmedOverlay(state: BabySnapshot, level: SoundLevel, wake: () -> Un
                 track = colors.encre.copy(alpha = 0.06f),
                 marker = dim,
             )
-            Text(stringResource(if (state.lullabyTooLoud) R.string.baby_dimmed_too_loud else R.string.baby_dimmed), color = dim, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+            val status = when {
+                state.micLost -> R.string.baby_dimmed_mic_lost
+                state.lullabyTooLoud -> R.string.baby_dimmed_too_loud
+                else -> R.string.baby_dimmed
+            }
+            Text(stringResource(status), color = if (state.micLost) colors.corail.copy(alpha = 0.7f) else dim, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
             if (state.parentTalking) {
                 Text(stringResource(R.string.baby_parent_talking), color = colors.lavande.copy(alpha = 0.55f), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
             }

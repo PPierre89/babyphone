@@ -44,6 +44,8 @@ data class BabySnapshot(
     val lullabyEndsAtMillis: Long? = null,
     /** La berceuse couvre les pleurs : la détection ne peut rien garantir. */
     val lullabyTooLoud: Boolean = false,
+    /** Plus aucun son du micro depuis 20 s : la chambre n'est pas surveillée. */
+    val micLost: Boolean = false,
     val nightLight: NightLight? = null,
     val remote: RemoteStatus = RemoteStatus.DISABLED,
     val remoteDetail: String? = null,

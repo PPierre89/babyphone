@@ -14,6 +14,7 @@
     <string name="baby_level_description">Indicateur de bruit de la chambre</string>
     <string name="baby_parent_talking">Un parent vous parle</string>
     <string name="baby_dimmed">Surveillance active · touchez l\'écran pour afficher les commandes</string>
+    <string name="baby_dimmed_mic_lost">Le micro ne répond plus : la chambre n\'est pas surveillée · touchez l\'écran</string>
     <string name="baby_dimmed_too_loud">Berceuse trop forte : elle couvre les pleurs · touchez l\'écran pour afficher les commandes</string>
     <string name="baby_screen_on_hint">L\'écran reste allumé, puis s\'assombrit au bout de 30 secondes.</string>
     <string name="baby_background_title">Empêcher la mise en veille</string>
@@ -32,6 +33,8 @@
     <string name="baby_remote_listeners">dont %1$d à distance</string>
     <string name="baby_camera_on">Caméra allumée à la demande d\'un parent</string>
     <string name="baby_lullaby_detecting">Berceuse en cours, pleurs surveillés</string>
+    <string name="baby_mic_lost">Le micro ne répond plus</string>
+    <string name="baby_mic_lost_hint">La chambre n\'est pas surveillée. Un appel ou une autre application utilise peut-être le micro : fermez-la, la surveillance reprendra seule.</string>
     <string name="baby_lullaby_too_loud">Berceuse trop forte : elle couvre les pleurs</string>
 
     <string name="baby_pair_button">Ajouter un parent</string>

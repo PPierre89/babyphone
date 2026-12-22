@@ -2,6 +2,7 @@ package fr.penpenic.babyphone.core.data
 
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class LocalConfigTest {
@@ -21,6 +22,14 @@ class LocalConfigTest {
     fun `un choix fait en v2 est respecté`() {
         val cfg = LocalConfig(configVersion = 2, deviceId = "abc", deviceName = "Pixel", alertFilter = AlertFilter.CRY_ONLY)
         assertEquals(AlertFilter.CRY_ONLY, cfg.migrated().alertFilter)
+    }
+
+    @Test
+    fun `une configuration sans port Wi-Fi reste lisible`() {
+        val old = json.decodeFromString(LocalConfig.serializer(), """{"configVersion":2,"deviceId":"abc","deviceName":"Pixel"}""")
+        assertNull(old.lanServerPort)
+        val kept = json.decodeFromString(LocalConfig.serializer(), json.encodeToString(LocalConfig.serializer(), old.copy(lanServerPort = 41_234)))
+        assertEquals(41_234, kept.lanServerPort)
     }
 
     @Test

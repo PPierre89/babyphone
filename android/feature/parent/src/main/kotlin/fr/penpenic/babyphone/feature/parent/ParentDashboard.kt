@@ -234,9 +234,12 @@ private fun haloContent(snapshot: ListenSnapshot, now: Long): HaloContent {
         ListenStatus.LISTENING, ListenStatus.WATCHING -> when (recent?.kind) {
             AlertPayload.KIND_CRY -> HaloContent(HaloEtat.PLEURS, R.string.parent_halo_cry, dessus, ago)
             AlertPayload.KIND_MOTION -> HaloContent(HaloEtat.BRUIT, R.string.parent_halo_motion, dessus, ago)
-            // Détection en pause : « Calme » serait une promesse que personne ne vérifie.
-            null -> if (snapshot.baby?.isPaused() == true) {
-                HaloContent(HaloEtat.PAUSE, R.string.parent_halo_paused, dessus, stringResource(if (lullabyMasks(snapshot)) R.string.parent_halo_lullaby else R.string.parent_halo_talking))
+            // Personne n'écoute la chambre : même signal qu'un téléphone injoignable, visible aussi en mode nuit.
+            null -> if (snapshot.baby?.micLost == true) {
+                HaloContent(HaloEtat.INJOIGNABLE, R.string.parent_halo_mic, null, stringResource(R.string.parent_halo_check))
+            } else if (snapshot.baby?.isPaused() == true) {
+                // Détection en pause : « Calme » serait une promesse que personne ne vérifie.
+                HaloContent(HaloEtat.PAUSE, R.string.parent_halo_paused, dessus, stringResource(pauseReason(snapshot)))
             } else {
                 HaloContent(HaloEtat.CALME, R.string.parent_halo_calm, dessus, calmSince(snapshot)?.let { stringResource(R.string.parent_halo_since, formatSince(now - it)) })
             }
@@ -247,7 +250,10 @@ private fun haloContent(snapshot: ListenSnapshot, now: Long): HaloContent {
 
 /** La berceuse couvre les pleurs (ou le téléphone bébé, pas à jour, ne sait pas écouter pendant ce temps). */
 private fun lullabyMasks(snapshot: ListenSnapshot): Boolean =
-    snapshot.baby?.lullaby != null && snapshot.baby.isPaused() && !snapshot.talking
+    snapshot.baby?.isPaused() == true && !snapshot.baby.micLost && pauseReason(snapshot) == R.string.parent_halo_lullaby
+
+private fun pauseReason(snapshot: ListenSnapshot): Int =
+    if (snapshot.baby?.lullaby != null && !snapshot.talking) R.string.parent_halo_lullaby else R.string.parent_halo_talking
 
 @Composable
 private fun StatusHalo(snapshot: ListenSnapshot, now: Long, filter: AlertFilter?, compact: Boolean) {
@@ -271,7 +277,9 @@ private fun StatusHalo(snapshot: ListenSnapshot, now: Long, filter: AlertFilter?
             )
         }
         snapshot.baby?.let { RoomLine(it) }
-        if (snapshot.transport != null && snapshot.baby?.lullaby != null) {
+        if (snapshot.transport != null && snapshot.baby?.micLost == true) {
+            Aide(stringResource(R.string.parent_mic_lost_text), couleur = Babyphone.colors.corail, textAlign = TextAlign.Center)
+        } else if (snapshot.transport != null && snapshot.baby?.lullaby != null) {
             Aide(
                 stringResource(if (lullabyMasks(snapshot)) R.string.parent_lullaby_masks else R.string.parent_lullaby_detecting),
                 textAlign = TextAlign.Center,

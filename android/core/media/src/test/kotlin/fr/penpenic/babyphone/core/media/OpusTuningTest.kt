@@ -39,6 +39,12 @@ class OpusTuningTest {
     }
 
     @Test
+    fun `écoute renforcée, les sons très faibles sont transmis aussi`() {
+        val lines = OpusTuning.apply(offer, everySound = true).split("\r\n")
+        assertTrue(lines.contains("a=fmtp:111 minptime=10;useinbandfec=1;usedtx=0;maxaveragebitrate=24000"))
+    }
+
+    @Test
     fun `idempotent`() {
         val once = OpusTuning.apply(offer)
         assertEquals(once, OpusTuning.apply(once))

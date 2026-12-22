@@ -42,9 +42,11 @@ class LanSignalingTest {
     private fun tls(alias: String, trust: PeerTrust): SSLContext = PinnedTls.context({ key(alias) }, { cert(alias) }, trust)
 
     /** Serveur du téléphone bébé : n'accepte que la clé du parent appairé. */
-    private fun startBaby(onConnection: (LanConnection) -> Unit, timeoutMs: Long = 30_000): Int {
+    private fun startBaby(onConnection: (LanConnection) -> Unit, timeoutMs: Long = 30_000): Int = babyServer(onConnection, timeoutMs).start()
+
+    private fun babyServer(onConnection: (LanConnection) -> Unit, timeoutMs: Long = 30_000): LanSignalingServer {
         val parentKey = publicKey("parent")
-        val server = LanSignalingServer(
+        return LanSignalingServer(
             scope = scope,
             tls = tls("bebe") { it.contentEquals(parentKey) },
             identify = { if (it.contentEquals(parentKey)) "parent_pierre_01" else null },
@@ -53,7 +55,6 @@ class LanSignalingTest {
             heartbeat = 50.milliseconds,
             timeout = timeoutMs.milliseconds,
         )
-        return server.start()
     }
 
     private fun connect(alias: String, port: Int, pinned: String = "bebe"): LanConnection {
@@ -118,6 +119,38 @@ class LanSignalingTest {
         parent.close()
         withTimeout(5_000) { baby.closed.first { it } }
         Unit
+    }
+
+    @Test
+    fun `le même port est repris d'une surveillance à l'autre`() = runBlocking {
+        val babySide = CompletableDeferred<LanConnection>()
+        val first = babyServer({ babySide.complete(it) })
+        val port = first.start()
+        val parent = connect("parent", port)
+        withTimeout(5_000) { babySide.await() }
+        first.stop()
+        // Relancé sans attendre, un parent encore connecté : le système n'a pas toujours rendu le port. Répété, car
+        // c'est une course entre deux fils.
+        repeat(20) {
+            val next = babyServer({ })
+            assertEquals(port, next.start(port))
+            next.stop()
+        }
+        parent.close()
+    }
+
+    @Test
+    fun `un port déjà pris est signalé, un autre peut servir`() {
+        val port = startBaby({ })
+        val other = babyServer({ })
+        try {
+            other.start(port)
+            fail("Deux serveurs sur le même port")
+        } catch (e: IOException) {
+            // attendu
+        }
+        assertTrue(other.start() != port)
+        other.stop()
     }
 
     @Test

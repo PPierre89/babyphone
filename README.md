@@ -148,3 +148,4 @@ Modèle de menace, mesures et résultats de l'audit : [docs/securite.md](docs/se
 - [0016 — Fonctions alignées sur la concurrence](docs/adr/0016-parite-concurrence.md)
 - [0017 — Charte graphique « lune-berceau »](docs/adr/0017-charte-graphique.md)
 - [0018 — Détecter les pleurs pendant une berceuse](docs/adr/0018-detection-pendant-berceuse.md)
+- [0019 — Retrouver le téléphone bébé, et dire quand il se tait](docs/adr/0019-reconnexion.md)

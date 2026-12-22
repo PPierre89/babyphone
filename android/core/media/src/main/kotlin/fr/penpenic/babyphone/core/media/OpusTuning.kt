@@ -9,6 +9,8 @@ package fr.penpenic.babyphone.core.media
  * - `usedtx=1` : dans le silence, un paquet de bruit de confort toutes les 400 ms seulement. Dès qu'un son
  *   dépasse le seuil d'Opus, l'envoi normal reprend. La détection des pleurs (sur le téléphone bébé) et les
  *   alertes n'en dépendent pas.
+ *   En écoute renforcée, DTX est coupé : le bruit de confort remplacerait justement la respiration
+ *   et les sons très faibles que le parent cherche à entendre.
  * - `a=ptime:60` : des paquets de 60 ms, trois fois moins nombreux quand il y a du son (+40 ms de délai).
  * - `maxaveragebitrate` : 24 kbit/s, largement assez pour la voix et les pleurs, moins de données mobiles.
  */
@@ -18,7 +20,8 @@ object OpusTuning {
 
     private val RTPMAP = Regex("""^a=rtpmap:(\d+) opus/48000""", RegexOption.IGNORE_CASE)
 
-    fun apply(sdp: String): String {
+    /** @param everySound transmettre aussi ce qu'Opus prend pour du silence. */
+    fun apply(sdp: String, everySound: Boolean = false): String {
         val eol = if (sdp.contains("\r\n")) "\r\n" else "\n"
         val lines = sdp.split(eol).toMutableList()
         val audioStart = lines.indexOfFirst { it.startsWith("m=audio") }
@@ -38,7 +41,7 @@ object OpusTuning {
                 params[key] = p.substringAfter('=', "").trim()
             }
         }
-        params["usedtx"] = "1"
+        params["usedtx"] = if (everySound) "0" else "1"
         params["useinbandfec"] = "1"
         params["maxaveragebitrate"] = MAX_AVERAGE_BITRATE.toString()
         val fmtp = fmtpPrefix + params.entries.joinToString(";") { (k, v) -> if (v.isEmpty()) k else "$k=$v" }

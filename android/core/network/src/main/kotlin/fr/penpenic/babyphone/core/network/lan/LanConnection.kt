@@ -31,7 +31,7 @@ import kotlin.time.Duration.Companion.seconds
  *
  * Trames : un message JSON [SignalingMessage] par ligne (UTF-8, `\n`), 64 Kio maximum.
  * Battement de cœur : chaque côté envoie `ping` toutes les [heartbeat] ; sans rien recevoir
- * pendant [timeout], la liaison est fermée (le parent est alors alerté et se reconnecte).
+ * pendant [timeout], la liaison est fermée (le parent se reconnecte, et alerte s'il n'y arrive pas).
  *
  * @param id identifiant du pair, déduit de sa clé publique vérifiée par TLS.
  * @param peerPublicKey clé publique présentée par le pair pendant la poignée de main.
@@ -42,7 +42,7 @@ class LanConnection internal constructor(
     val peerPublicKey: ByteArray,
     scope: CoroutineScope,
     private val heartbeat: Duration = 10.seconds,
-    private val timeout: Duration = 30.seconds,
+    private val timeout: Duration = 20.seconds,
 ) : PeerLink {
     val remoteAddress: String = socket.inetAddress.hostAddress.orEmpty()
 
@@ -67,6 +67,8 @@ class LanConnection internal constructor(
         jobs += scope.launch(Dispatchers.IO) { readLoop(BufferedInputStream(socket.getInputStream())) }
         jobs += scope.launch(Dispatchers.IO) { heartbeatLoop() }
     }
+
+    override fun silentForMs(): Long = (System.nanoTime() - lastReceivedAt) / 1_000_000
 
     override fun send(message: SignalingMessage): Boolean {
         if (_closed.value) return false
@@ -113,8 +115,7 @@ class LanConnection internal constructor(
     private suspend fun heartbeatLoop() {
         while (currentCoroutineContext().isActive && !_closed.value) {
             delay(heartbeat)
-            val silentFor = (System.nanoTime() - lastReceivedAt) / 1_000_000
-            if (silentFor >= timeout.inWholeMilliseconds) {
+            if (silentForMs() >= timeout.inWholeMilliseconds) {
                 close()
                 return
             }

@@ -97,6 +97,10 @@
     <string name="parent_clock_title">Les deux téléphones ne sont pas à la même heure</string>
     <string name="parent_clock_ahead">Le téléphone bébé avance de %1$s. À distance, ses messages sont refusés et aucune alerte n\'arrive. Activez l\'heure automatique dans les réglages des deux téléphones.</string>
     <string name="parent_clock_behind">Le téléphone bébé retarde de %1$s. À distance, ses messages sont refusés et aucune alerte n\'arrive. Activez l\'heure automatique dans les réglages des deux téléphones.</string>
+    <string name="parent_stopped_title">Écoute arrêtée</string>
+    <string name="parent_stopped_text">Android a interrompu le babyphone : plus aucune alerte. Ouvrez l\'application pour relancer l\'écoute.</string>
+    <string name="parent_mic_lost_title">La chambre n\'est plus écoutée</string>
+    <string name="parent_mic_lost_text">Le micro du téléphone bébé est pris par un appel ou une autre application. Vérifiez ce téléphone.</string>
     <string name="parent_battery_title">Batterie faible du téléphone bébé</string>
     <string name="parent_battery_text">%1$d %% et pas en charge : branchez-le.</string>
     <string name="parent_motion_now">Bébé bouge</string>
@@ -163,6 +167,7 @@
     <string name="parent_halo_ago">il y a %1$s</string>
     <string name="parent_halo_paused">En pause</string>
     <string name="parent_halo_lullaby">berceuse trop forte</string>
+    <string name="parent_halo_mic">Micro coupé</string>
     <string name="parent_halo_talking">un parent parle</string>
     <string name="parent_halo_clock">heures différentes</string>
     <string name="parent_halo_reconnecting">reconnexion…</string>

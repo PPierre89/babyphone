@@ -38,19 +38,43 @@ class LanSignalingServer(
     private val maxConnections: Int = 6,
     private val isAllowed: (InetAddress) -> Boolean = ::isPrivateLanAddress,
     private val heartbeat: Duration = 10.seconds,
-    private val timeout: Duration = 30.seconds,
+    private val timeout: Duration = 20.seconds,
 ) {
     private var serverSocket: ServerSocket? = null
     private var acceptJob: Job? = null
     private val active = AtomicInteger(0)
 
-    /** Ouvre le serveur sur [port] (0 = port libre choisi par le système) et renvoie le port effectif. */
+    /**
+     * Ouvre le serveur sur [port] (0 = port libre choisi par le système) et renvoie le port effectif.
+     *
+     * Un port précis est redemandé pendant une seconde au plus : après [stop], le système ne le rend qu'une fois le fil
+     * d'écoute réveillé, quelques millisecondes plus tard. Sans cette attente, une surveillance relancée aussitôt
+     * changeait de port. Bloquant : à appeler hors du fil principal.
+     * @throws IOException si le port est toujours pris.
+     */
     fun start(port: Int = 0): Int {
+        var tries = if (port == 0) 1 else BIND_TRIES
+        while (true) {
+            try {
+                return open(port)
+            } catch (e: IOException) {
+                if (--tries == 0) throw e
+                Thread.sleep(BIND_PAUSE_MS)
+            }
+        }
+    }
+
+    private fun open(port: Int): Int {
         val socket = (tls.serverSocketFactory.createServerSocket() as SSLServerSocket).apply {
             reuseAddress = true
             needClientAuth = true
             enabledProtocols = PinnedTls.PROTOCOLS.filter { it in supportedProtocols }.toTypedArray()
-            bind(InetSocketAddress(port), 8)
+        }
+        try {
+            socket.bind(InetSocketAddress(port), 8)
+        } catch (e: IOException) {
+            socket.close()
+            throw e
         }
         serverSocket = socket
         acceptJob = scope.launch(Dispatchers.IO) { acceptLoop(socket) }
@@ -99,6 +123,8 @@ class LanSignalingServer(
 
     private companion object {
         const val HANDSHAKE_TIMEOUT_MS = 10_000
+        const val BIND_TRIES = 20
+        const val BIND_PAUSE_MS = 50L
     }
 }
 
@@ -119,7 +145,7 @@ object LanSignalingClient {
         scope: CoroutineScope,
         connectTimeout: Duration = 4.seconds,
         heartbeat: Duration = 10.seconds,
-        timeout: Duration = 30.seconds,
+        timeout: Duration = 20.seconds,
     ): LanConnection {
         val raw = Socket()
         try {
