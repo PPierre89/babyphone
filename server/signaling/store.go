@@ -18,6 +18,7 @@ type Family struct {
 	// Names : noms donnés par le téléphone bébé (« Chambre », « Pierre »), pour l'administration.
 	Names map[string]string `json:"names,omitempty"`
 	// Blocked : appareils bloqués par l'administrateur du NAS ; le téléphone bébé ne peut pas les réautoriser.
+	// Un appareil retiré de la famille y reste, pour être encore bloqué s'il est appairé de nouveau.
 	Blocked map[string]bool `json:"blocked,omitempty"`
 	// LastSeen et Versions : dernière connexion au NAS et version de l'application, pour l'administration.
 	LastSeen map[string]time.Time `json:"lastSeen,omitempty"`
@@ -214,8 +215,8 @@ func (s *Store) Sync(family, owner string, devices map[string]string, names map[
 			f.Names[id] = name
 		}
 	}
+	// Blocked n'est pas touché : retirer puis rappairer un appareil ne doit pas lever le blocage de l'administrateur.
 	for _, id := range removed {
-		delete(f.Blocked, id)
 		delete(f.LastSeen, id)
 		delete(f.Versions, id)
 	}

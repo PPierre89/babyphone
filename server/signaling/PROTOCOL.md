@@ -80,7 +80,7 @@ Connexion WebSocket : `wss://<domaine>/ws?family=<id>&device=<id>`. Une requête
 
 Le téléphone bébé propriétaire envoie `sync_devices` `{"ownerName", "devices": [{"id", "publicKey", "name"}]}` à chaque connexion, après chaque appairage ou retrait, et quand il change de nom : c'est la liste exacte des parents autorisés. Un parent retiré est déconnecté sur-le-champ. Les noms (40 caractères au plus) ne servent qu'à l'administration du NAS.
 
-L'administrateur du NAS peut en plus **bloquer** un appareil : il est déconnecté et refusé (`blocked`) tant qu'il n'est pas débloqué, quoi que déclare le téléphone bébé.
+L'administrateur du NAS peut en plus **bloquer** un appareil : il est déconnecté et refusé (`blocked`) tant qu'il n'est pas débloqué, quoi que déclare le téléphone bébé, y compris s'il retire l'appareil puis l'appaire de nouveau.
 
 ### QR code d'enrôlement
 

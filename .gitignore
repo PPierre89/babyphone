@@ -22,3 +22,4 @@ android/captures/
 
 # Go
 server/**/bin/
+/server/signaling/signaling
