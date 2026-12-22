@@ -46,9 +46,25 @@ class LanSignalingServer(
 
     /**
      * Ouvre le serveur sur [port] (0 = port libre choisi par le système) et renvoie le port effectif.
-     * @throws IOException si le port est déjà pris.
+     *
+     * Un port précis est redemandé pendant une seconde au plus : après [stop], le système ne le rend qu'une fois le fil
+     * d'écoute réveillé, quelques millisecondes plus tard. Sans cette attente, une surveillance relancée aussitôt
+     * changeait de port. Bloquant : à appeler hors du fil principal.
+     * @throws IOException si le port est toujours pris.
      */
     fun start(port: Int = 0): Int {
+        var tries = if (port == 0) 1 else BIND_TRIES
+        while (true) {
+            try {
+                return open(port)
+            } catch (e: IOException) {
+                if (--tries == 0) throw e
+                Thread.sleep(BIND_PAUSE_MS)
+            }
+        }
+    }
+
+    private fun open(port: Int): Int {
         val socket = (tls.serverSocketFactory.createServerSocket() as SSLServerSocket).apply {
             reuseAddress = true
             needClientAuth = true
@@ -107,6 +123,8 @@ class LanSignalingServer(
 
     private companion object {
         const val HANDSHAKE_TIMEOUT_MS = 10_000
+        const val BIND_TRIES = 20
+        const val BIND_PAUSE_MS = 50L
     }
 }
 

@@ -128,11 +128,15 @@ class LanSignalingTest {
         val port = first.start()
         val parent = connect("parent", port)
         withTimeout(5_000) { babySide.await() }
-        first.stop() // un parent est encore connecté : son port reste occupé un moment côté système
-        val second = babyServer({ })
-        assertEquals(port, second.start(port))
+        first.stop()
+        // Relancé sans attendre, un parent encore connecté : le système n'a pas toujours rendu le port. Répété, car
+        // c'est une course entre deux fils.
+        repeat(20) {
+            val next = babyServer({ })
+            assertEquals(port, next.start(port))
+            next.stop()
+        }
         parent.close()
-        second.stop()
     }
 
     @Test
