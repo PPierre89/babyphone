@@ -267,7 +267,11 @@ private fun MonitorHero(state: BabySnapshot) {
         )
         if (state.parentTalking) EtatLigne(BabyphoneIcons.Micro, stringResource(R.string.baby_parent_talking), colors.lavande)
         if (state.cameraOn) EtatLigne(BabyphoneIcons.Camera, stringResource(R.string.baby_camera_on), colors.ambre)
-        if (state.lullaby != null) EtatLigne(BabyphoneIcons.Berceuse, stringResource(R.string.baby_detection_paused), colors.encreDouce)
+        if (state.lullabyTooLoud) {
+            EtatLigne(BabyphoneIcons.Berceuse, stringResource(R.string.baby_lullaby_too_loud), colors.corail)
+        } else if (state.lullaby != null) {
+            EtatLigne(BabyphoneIcons.Berceuse, stringResource(R.string.baby_lullaby_detecting), colors.encreDouce)
+        }
     }
 }
 
@@ -339,7 +343,7 @@ private fun DimmedOverlay(state: BabySnapshot, level: SoundLevel, wake: () -> Un
                 track = colors.encre.copy(alpha = 0.06f),
                 marker = dim,
             )
-            Text(stringResource(if (state.lullaby != null) R.string.baby_dimmed_paused else R.string.baby_dimmed), color = dim, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+            Text(stringResource(if (state.lullabyTooLoud) R.string.baby_dimmed_too_loud else R.string.baby_dimmed), color = dim, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
             if (state.parentTalking) {
                 Text(stringResource(R.string.baby_parent_talking), color = colors.lavande.copy(alpha = 0.55f), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
             }

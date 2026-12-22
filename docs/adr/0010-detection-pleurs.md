@@ -2,7 +2,7 @@
 
 - Statut : accepté, à réévaluer après la bêta
 - Date : 2026-12-08
-- Complété par : [ADR 0014](0014-detection-adaptative-echo-veille.md) (seuils devenus relatifs au bruit de fond : les valeurs ci-dessous sont celles du départ)
+- Complété par : [ADR 0014](0014-detection-adaptative-echo-veille.md) (seuils devenus relatifs au bruit de fond : les valeurs ci-dessous sont celles du départ), [ADR 0018](0018-detection-pendant-berceuse.md) (la détection continue pendant une berceuse)
 
 ## Contexte
 

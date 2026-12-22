@@ -61,8 +61,8 @@ data class ListenSnapshot(
     val clockSkewMs: Long? = null,
 )
 
-/** La détection est en pause (berceuse, parent qui parle) : le téléphone bébé n'enverra aucune alerte de bruit. */
-internal fun BabyStatus.isPaused(): Boolean = detectionPaused || lullaby != null
+/** La détection est en pause (un parent parle, ou une berceuse trop forte couvre les pleurs) : le téléphone bébé n'enverra aucune alerte de bruit. */
+internal fun BabyStatus.isPaused(): Boolean = detectionPaused
 
 /** Demandes de l'écran au service d'écoute (même processus). */
 sealed interface ParentRequest {

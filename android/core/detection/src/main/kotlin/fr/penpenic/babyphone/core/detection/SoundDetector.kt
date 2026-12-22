@@ -29,6 +29,9 @@ data class Detection(val kind: SoundKind, val levelDbfs: Double, val cryRatio: D
  *    fondamentale. Les pleurs d'un nourrisson sont nettement voisés entre 250 et 900 Hz (un adulte
  *    parle plutôt entre 85 et 255 Hz, un choc ou un souffle n'a pas de hauteur nette).
  *
+ * Pendant une berceuse, le son que ce téléphone joue ([playback]) est d'abord retiré par [PlaybackFilter] ; les mêmes
+ * étages jugent ce qui reste.
+ *
  * Le calcul de hauteur n'a lieu que sur les fenêtres bruyantes : quasiment rien la nuit au calme.
  * Pas de dépendance Android : testable sur la JVM. Appels depuis un seul fil, ou synchronisés.
  */
@@ -58,9 +61,22 @@ class SoundDetector(
     private var ringCount = 0
     private val histogram = IntArray(HISTOGRAM_BINS)
 
-    /** Mis en pause (berceuse, parent qui parle) : rien n'est analysé. */
+    /** Mis en pause (un parent parle) : rien n'est analysé. */
     @Volatile
     var paused: Boolean = false
+
+    private val filter = PlaybackFilter()
+
+    /** Pendant une berceuse : la détection ne peut encore rien garantir (réglage en cours, ou son trop fort). */
+    @Volatile
+    private var blindedByPlayback = false
+
+    /** Aucune alerte de pleurs ne peut arriver en ce moment. */
+    val blind: Boolean get() = paused || blindedByPlayback
+
+    /** Niveau de la berceuse au micro (dBFS), ou `null` s'il n'y en a pas. */
+    @Volatile
+    private var playbackDbfs: Double? = null
 
     /** Bruit de fond estimé (dBFS), pour l'affichage. */
     @Volatile
@@ -71,6 +87,13 @@ class SoundDetector(
     val thresholdDbfs: Double
         get() = (noiseFloorDbfs + marginDb).coerceIn(MIN_THRESHOLD, MAX_THRESHOLD)
 
+    /** Seuil à afficher en face du niveau du micro : pendant une berceuse, il passe au-dessus d'elle. */
+    val shownThresholdDbfs: Double
+        get() = maxOf(thresholdDbfs, minOf(playbackDbfs?.plus(playbackMarginDb) ?: MIN_THRESHOLD, MAX_THRESHOLD))
+
+    /** La berceuse est connue bande par bande : l'écart exigé peut être un peu plus petit qu'avec un niveau global. */
+    private val playbackMarginDb: Double get() = maxOf(MIN_PLAYBACK_MARGIN, marginDb - 3)
+
     /**
      * Analyse une trame PCM 16 bits mono, de n'importe quelle durée et fréquence d'échantillonnage
      * (capture locale à 16 kHz, capture WebRTC à 48 kHz pendant une écoute).
@@ -78,7 +101,7 @@ class SoundDetector(
     @Synchronized
     fun process(frame: ShortArray, sampleRateHz: Int): Detection? {
         if (paused || frame.isEmpty()) return null
-        val factor = maxOf(1, Math.round(sampleRateHz / TARGET_RATE.toDouble()).toInt())
+        val factor = decimation(sampleRateHz)
         val effectiveRate = sampleRateHz / factor
         if (effectiveRate != rate) reset(effectiveRate)
 
@@ -97,12 +120,28 @@ class SoundDetector(
         return result
     }
 
-    /** Oublie l'historique récent (fin de berceuse) ; le bruit de fond appris est conservé. */
+    /**
+     * Son que ce téléphone s'apprête à jouer (berceuse) : à appeler pour chaque trame, au moment où elle est envoyée
+     * au haut-parleur. Peut venir d'un autre fil que [process].
+     */
+    @Synchronized
+    fun playback(frame: ShortArray, sampleRateHz: Int) = filter.reference(frame, sampleRateHz, noiseFloorDbfs)
+
+    /** Le volume ou le haut-parleur a changé pendant la berceuse : ce que le micro en capte est à réapprendre. */
+    @Synchronized
+    fun playbackChanged() = filter.forget()
+
+    /** Le micro a changé de source, ou des trames ont été perdues : la berceuse n'est plus calée sur le micro. */
+    @Synchronized
+    fun captureInterrupted() = filter.resync()
+
+    /** Oublie l'historique récent (un parent a fini de parler) ; le bruit de fond appris est conservé. */
     @Synchronized
     fun reset() {
         windows.clear()
         filled = 0
         msSinceTrigger = Long.MAX_VALUE / 2
+        filter.resync()
     }
 
     private fun reset(effectiveRate: Int) {
@@ -116,12 +155,29 @@ class SoundDetector(
         msSinceTrigger += WINDOW_MS
         msSinceCry += WINDOW_MS
         cryEpisodeMs = if (msSinceCry <= floorHoldMs) cryEpisodeMs + WINDOW_MS else 0
-        val level = dbfs(buffer)
-        learnFloor(level)
-        if (ringCount < WARM_UP_WINDOWS) return null
-
-        val loud = level >= thresholdDbfs
-        val cry = loud && isCryPitch(buffer, rate)
+        var level = dbfs(buffer)
+        val loud: Boolean
+        val cry: Boolean
+        val residual = if (filter.active) filter.analyse(buffer, rate, playbackMarginDb, crying = isCrying()) else null
+        blindedByPlayback = residual?.state == PlaybackFilter.State.LEARNING || residual?.state == PlaybackFilter.State.MASKED
+        if (blindedByPlayback) {
+            playbackDbfs = filter.echoDbfs
+            windows.clear()
+            return null
+        }
+        if (residual == null || residual.state == PlaybackFilter.State.INAUDIBLE) {
+            playbackDbfs = null
+            learnFloor(level)
+            if (ringCount < WARM_UP_WINDOWS) return null
+            loud = level >= thresholdDbfs
+            cry = loud && isCryPitch(buffer, rate)
+        } else {
+            // Le bruit de fond de la pièce reste celui d'avant la berceuse.
+            playbackDbfs = filter.echoDbfs
+            level = residual.levelDbfs
+            loud = level >= thresholdDbfs
+            cry = loud && residual.f0 != null && residual.f0 in MIN_F0..MAX_F0
+        }
         windows.addLast(loud to cry)
         val maxWindows = historyMs / WINDOW_MS
         while (windows.size > maxWindows) windows.removeFirst()
@@ -130,12 +186,22 @@ class SoundDetector(
         val loudCount = windows.count { it.first }
         if (loudCount < loudFraction * maxWindows) return null
         val cryRatio = windows.count { it.second }.toDouble() / loudCount
+        val kind = if (cryRatio >= cryFraction) SoundKind.CRY else SoundKind.NOISE
+        // Berceuse à peine audible qui vient de commencer : ce « bruit » est sans doute elle, le temps que le fond s'ajuste.
+        if (kind == SoundKind.NOISE && residual?.state == PlaybackFilter.State.INAUDIBLE && filter.justStarted) return null
+        // Pendant des pleurs déjà signalés, pas de nouveau doute : le réglage reprendrait sur les pleurs eux-mêmes.
+        if (residual?.state == PlaybackFilter.State.READY && !isCrying() && !filter.confirm()) {
+            windows.clear()
+            return null
+        }
         msSinceTrigger = 0
         windows.clear()
-        val kind = if (cryRatio >= cryFraction) SoundKind.CRY else SoundKind.NOISE
         if (kind == SoundKind.CRY) msSinceCry = 0
         return Detection(kind, level, cryRatio)
     }
+
+    /** Épisode de pleurs en cours : ce qui est appris ne doit pas monter (voir la description de la classe). */
+    private fun isCrying() = msSinceCry <= floorHoldMs && cryEpisodeMs <= maxHoldMs
 
     /**
      * 20e centile des niveaux de la fenêtre glissante. Des pleurs entrecoupés de silences le déplacent peu ; pour
@@ -153,8 +219,7 @@ class SoundDetector(
             seen += histogram[b]
             if (seen >= target) {
                 val floor = b - 120.0
-                val held = msSinceCry <= floorHoldMs && cryEpisodeMs <= maxHoldMs
-                if (!held || floor < noiseFloorDbfs) noiseFloorDbfs = floor
+                if (!isCrying() || floor < noiseFloorDbfs) noiseFloorDbfs = floor
                 return
             }
         }
@@ -168,12 +233,16 @@ class SoundDetector(
         const val MAX_THRESHOLD = -18.0
 
         private const val TARGET_RATE = 16_000
-        private const val WINDOW_MS = 40
+        internal const val WINDOW_MS = 40
         private const val WARM_UP_WINDOWS = 25 // 1 s pour une première estimation du bruit de fond
         private const val HISTOGRAM_BINS = 121 // -120 à 0 dBFS
         private const val MIN_F0 = 250.0
         private const val MAX_F0 = 900.0
-        private const val MIN_CLARITY = 0.5
+        internal const val MIN_CLARITY = 0.5
+        private const val MIN_PLAYBACK_MARGIN = 9.0
+
+        /** Échantillons à moyenner pour ramener [sampleRateHz] vers 16 kHz. */
+        internal fun decimation(sampleRateHz: Int): Int = maxOf(1, Math.round(sampleRateHz / TARGET_RATE.toDouble()).toInt())
 
         fun dbfs(window: DoubleArray): Double {
             var sum = 0.0

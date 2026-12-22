@@ -53,5 +53,7 @@ class ParentScreenLogicTest {
         assertFalse(BabyStatus().isPaused())
         assertTrue(BabyStatus(lullaby = "OCEAN", detectionPaused = true).isPaused())
         assertTrue(BabyStatus(detectionPaused = true).isPaused())
+        // Le téléphone bébé écoute pendant la berceuse : « Calme » veut encore dire quelque chose.
+        assertFalse(BabyStatus(lullaby = "OCEAN").isPaused())
     }
 }

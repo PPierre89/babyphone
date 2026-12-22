@@ -88,7 +88,7 @@ class SoundDetectorTest {
     }
 
     @Test
-    fun `en pause pendant une berceuse`() {
+    fun `en pause pendant qu'un parent parle`() {
         val detector = SoundDetector().apply { paused = true }
         assertTrue(feed(detector, cry(4.0)).isEmpty())
     }

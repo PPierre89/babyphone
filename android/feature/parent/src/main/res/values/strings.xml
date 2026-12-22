@@ -64,7 +64,8 @@
     <string name="parent_lullaby">Berceuses et bruits apaisants</string>
     <string name="parent_lullaby_playing">En cours : %1$s, jusqu\'à %2$s</string>
     <string name="parent_stop_sound">Arrêter le son</string>
-    <string name="parent_detection_paused">La détection des pleurs est en pause pendant la berceuse : aucune alerte de pleurs ni de bruit.</string>
+    <string name="parent_lullaby_detecting">Berceuse en cours : les pleurs restent surveillés, un peu moins bien que dans le silence.</string>
+    <string name="parent_lullaby_masks">La berceuse couvre les pleurs : aucune alerte ne peut arriver. Baissez son volume, ou mettez à jour l\'application du téléphone bébé.</string>
 
     <string name="parent_metric_duration">Durée</string>
     <string name="parent_metric_latency">Latence estimée</string>
@@ -156,8 +157,7 @@
     <string name="parent_halo_since">depuis %1$s</string>
     <string name="parent_halo_ago">il y a %1$s</string>
     <string name="parent_halo_paused">En pause</string>
-    <string name="parent_halo_resumes">reprend à %1$s</string>
-    <string name="parent_halo_lullaby">berceuse en cours</string>
+    <string name="parent_halo_lullaby">berceuse trop forte</string>
     <string name="parent_halo_talking">un parent parle</string>
     <string name="parent_halo_clock">heures différentes</string>
     <string name="parent_halo_reconnecting">reconnexion…</string>
