@@ -11,7 +11,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,6 +67,7 @@ import fr.penpenic.babyphone.core.ui.Aide
 import fr.penpenic.babyphone.core.ui.BabyphoneIcons
 import fr.penpenic.babyphone.core.ui.Bandeau
 import fr.penpenic.babyphone.core.ui.BoutonDanger
+import fr.penpenic.babyphone.core.ui.BoutonDiscret
 import fr.penpenic.babyphone.core.ui.BoutonIcone
 import fr.penpenic.babyphone.core.ui.BoutonPrincipal
 import fr.penpenic.babyphone.core.ui.BoutonTonal
@@ -78,10 +79,9 @@ import fr.penpenic.babyphone.core.ui.HaloEtat
 import fr.penpenic.babyphone.core.ui.LevelMeter
 import fr.penpenic.babyphone.core.ui.LigneInfo
 import fr.penpenic.babyphone.core.ui.ParlerRond
-import fr.penpenic.babyphone.core.ui.Puce
 import fr.penpenic.babyphone.core.ui.Puces
+import fr.penpenic.babyphone.core.ui.Reglage
 import fr.penpenic.babyphone.core.ui.Sceau
-import fr.penpenic.babyphone.core.ui.Separateur
 import fr.penpenic.babyphone.core.ui.SoundLevel
 import fr.penpenic.babyphone.core.ui.Ton
 import fr.penpenic.babyphone.core.ui.appuiMaintenu
@@ -91,6 +91,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import org.webrtc.EglBase
 import org.webrtc.RendererCommon
 import org.webrtc.SurfaceViewRenderer
@@ -138,8 +139,20 @@ internal fun ListeningDashboard(snapshot: ListenSnapshot, onChangeRole: () -> Un
     val compact = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } < SMALL_SCREEN
     Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 14.dp else 20.dp)) {
         val store = remember { BabyphoneStore.get(context) }
+        val scope = rememberCoroutineScope()
+        fun play(scape: Soundscape) {
+            val baby = snapshot.baby ?: return
+            command(playLullaby(scape, baby))
+            scope.launch { store.update { it.copy(lullaby = scape.name) } }
+        }
         val config by store.config.collectAsStateWithLifecycle(initialValue = null)
-        StatusHalo(snapshot, now, config?.alertFilter.takeIf { canAlert }, compact)
+        val alerting = recentAlert(snapshot, now) != null
+        // La ligne du filtre s'efface pendant un report (elle promettrait des alertes), et laisse sa place au bouton
+        // « Reporter » sur un petit écran.
+        val showFilter = canAlert && snapshot.snoozedUntilMillis == null && !(compact && alerting)
+        StatusHalo(snapshot, now, config?.alertFilter.takeIf { showFilter }, compact)
+        // Au calme sur un petit écran, le bouton pousserait les gestes de la nuit hors de l'écran.
+        if (canAlert && config != null && config?.alertFilter != AlertFilter.NONE) SnoozeControl(snapshot, alerting, showWhenCalm = !compact)
         // Juste sous le halo : dans ces deux cas, rien ne préviendra le parent.
         if (!canAlert) AlertsBlockedBanner()
         if (snapshot.outage() != null) OutageBanner(snapshot.alarmSeen)
@@ -150,7 +163,8 @@ internal fun ListeningDashboard(snapshot: ListenSnapshot, onChangeRole: () -> Un
             )
         }
         if (connected) {
-            NightGestures(snapshot, onNightMode = { nightMode = true })
+            NightGestures(snapshot, onLullaby = { snapshot.baby?.let { play(usualLullaby(config?.lullaby, it)) } }, onNightMode = { nightMode = true })
+            snapshot.baby?.let { baby -> Soundscape.fromName(baby.lullaby)?.let { LullabyCard(baby, it, now) } }
             NoiseSection(now, paused = snapshot.baby?.isPaused() == true)
         }
         if (!unrestricted) {
@@ -168,7 +182,7 @@ internal fun ListeningDashboard(snapshot: ListenSnapshot, onChangeRole: () -> Un
             BabyVideo(video, egl, Modifier.fillMaxWidth().aspectRatio(4f / 3f).clip(MaterialTheme.shapes.small).background(Color.Black))
         }
 
-        if (connected) RoomControls(snapshot)
+        if (connected) RoomControls(snapshot, ::play)
 
         JournalCard(snapshot.babyId, now, live = true)
         Metrics(snapshot, now)
@@ -205,6 +219,33 @@ private fun OutageBanner(seen: Boolean) {
             action = stringResource(R.string.parent_seen),
             onAction = { ParentListenService.acknowledge(context) },
         )
+    }
+}
+
+/**
+ * Reporter les alertes de 10 min, à portée de main dès qu'il y a une alerte. Pendant le report, un bandeau dit jusqu'à
+ * quand ce téléphone se tait : personne ne doit l'oublier.
+ */
+@Composable
+private fun SnoozeControl(snapshot: ListenSnapshot, alerting: Boolean, showWhenCalm: Boolean) {
+    val context = LocalContext.current
+    val until = snapshot.snoozedUntilMillis
+    if (until != null) {
+        Bandeau(
+            titre = stringResource(R.string.parent_snoozed_title, formatTime(until)),
+            texte = stringResource(R.string.parent_snoozed_text),
+            icone = BabyphoneIcons.Report,
+            ton = Ton.INFO,
+            action = stringResource(R.string.parent_snooze_end),
+            onAction = { ParentListenService.snooze(context, on = false) },
+        )
+    } else if (snapshot.outage() == null) {
+        val snooze = { ParentListenService.snooze(context, on = true) }
+        if (alerting) {
+            BoutonTonal(stringResource(R.string.parent_snooze_long), snooze, Modifier.fillMaxWidth(), icone = BabyphoneIcons.Report)
+        } else if (showWhenCalm) {
+            BoutonDiscret(stringResource(R.string.parent_snooze_long), snooze, Modifier.fillMaxWidth(), icone = BabyphoneIcons.Report, couleur = Babyphone.colors.encreDouce)
+        }
     }
 }
 
@@ -296,11 +337,8 @@ private fun StatusHalo(snapshot: ListenSnapshot, now: Long, filter: AlertFilter?
         snapshot.baby?.let { RoomLine(it) }
         if (snapshot.transport != null && snapshot.baby?.micLost == true) {
             Aide(stringResource(R.string.parent_mic_lost_text), couleur = Babyphone.colors.corail, textAlign = TextAlign.Center)
-        } else if (snapshot.transport != null && snapshot.baby?.lullaby != null) {
-            Aide(
-                stringResource(if (lullabyMasks(snapshot)) R.string.parent_lullaby_masks else R.string.parent_lullaby_detecting),
-                textAlign = TextAlign.Center,
-            )
+        } else if (snapshot.transport != null && snapshot.baby?.lullaby != null && lullabyMasks(snapshot)) {
+            Aide(stringResource(R.string.parent_lullaby_masks), textAlign = TextAlign.Center)
         }
         // Le filtre actif, pour qu'un parent réglé sur « pleurs » ne croie pas être prévenu de tout bruit.
         // Pas pendant une pause ou une panne : la ligne promettrait des alertes qui ne peuvent pas arriver.
@@ -382,10 +420,11 @@ private fun NoiseSection(now: Long, paused: Boolean) {
     }
 }
 
-/** Les gestes de la nuit : écouter (en veille), parler, veilleuse, vidéo, mouvement, mode nuit. */
+/** Les gestes de la nuit : écouter (en veille), parler, veilleuse, berceuse, vidéo, mode nuit. */
 @Composable
-private fun NightGestures(snapshot: ListenSnapshot, onNightMode: () -> Unit) {
+private fun NightGestures(snapshot: ListenSnapshot, onLullaby: () -> Unit, onNightMode: () -> Unit) {
     val baby = snapshot.baby
+    var unanswered by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (snapshot.mode == ListenMode.ALERTS_ONLY) {
             if (snapshot.listenNow) {
@@ -406,21 +445,16 @@ private fun NightGestures(snapshot: ListenSnapshot, onNightMode: () -> Unit) {
                 actif = baby?.nightLight == true,
                 enabled = baby != null,
             )
+            LullabyAction(baby, onPlay = onLullaby, onUnanswered = { unanswered = it })
             ActionRonde(
                 stringResource(R.string.parent_video),
                 BabyphoneIcons.Camera,
                 onClick = { ParentListenState.request(ParentRequest.Video(!snapshot.videoRequested)) },
                 actif = snapshot.videoRequested,
             )
-            ActionRonde(
-                stringResource(R.string.parent_motion_short),
-                BabyphoneIcons.Mouvement,
-                onClick = { ParentListenState.request(ParentRequest.Command(CommandPayload(CommandPayload.MOTION, on = baby?.motion != true))) },
-                actif = baby?.motion == true,
-                enabled = baby != null,
-            )
             ActionRonde(stringResource(R.string.parent_night_mode_short), BabyphoneIcons.ModeNuit, onClick = onNightMode)
         }
+        if (unanswered && baby?.lullaby != null) Aide(stringResource(R.string.parent_lullaby_unanswered), couleur = Babyphone.colors.corail, textAlign = TextAlign.Center)
         if (snapshot.videoRequested && baby?.camera == false && snapshot.video == null) Aide(stringResource(R.string.parent_video_waiting), textAlign = TextAlign.Center)
         if (baby?.nightLight == true && !baby.screenVisible) Aide(stringResource(R.string.parent_night_light_hidden), textAlign = TextAlign.Center)
         if (snapshot.status == ListenStatus.LISTENING) Aide(stringResource(R.string.parent_talk_hint), textAlign = TextAlign.Center)
@@ -462,38 +496,25 @@ private fun TalkButton(talking: Boolean) {
     )
 }
 
-/** Dans la chambre : berceuses et bruits apaisants, sensibilité du mouvement. */
+/** Dans la chambre : le choix de la berceuse, puis la détection de mouvement. */
 @Composable
-private fun RoomControls(snapshot: ListenSnapshot) {
+private fun RoomControls(snapshot: ListenSnapshot, play: (Soundscape) -> Unit) {
     val baby = snapshot.baby ?: return
-    Carte(titre = stringResource(R.string.parent_lullaby), icone = BabyphoneIcons.Berceuse) {
-        val playing = Soundscape.fromName(baby.lullaby)
-        playing?.let {
-            val until = baby.lullabyEndsAtMillis?.let { at -> DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(at)) }.orEmpty()
-            Bandeau(titre = stringResource(R.string.parent_lullaby_playing, it.label, until), icone = BabyphoneIcons.Berceuse, ton = Ton.INFO)
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(Soundscape.PINK_NOISE to 30, Soundscape.OCEAN to 30, Soundscape.HEARTBEAT to 30, Soundscape.CLAIR_DE_LUNE to 15, Soundscape.BRAHMS to 15).forEach { (scape, minutes) ->
-                Puce(scape.label, playing == scape, onClick = {
-                    ParentListenState.request(ParentRequest.Command(CommandPayload(CommandPayload.LULLABY, scape = scape.name, minutes = minutes, volume = 0.5)))
-                })
-            }
-            if (playing != null) {
-                Puce(stringResource(R.string.parent_stop_sound), false, onClick = {
-                    ParentListenState.request(ParentRequest.Command(CommandPayload(CommandPayload.LULLABY, scape = null)))
-                })
-            }
-        }
-        Separateur()
-        Text(stringResource(R.string.parent_motion), style = MaterialTheme.typography.titleSmall)
+    LullabyChoice(baby, play)
+    Carte(titre = stringResource(R.string.parent_motion), icone = BabyphoneIcons.Mouvement) {
+        Reglage(
+            stringResource(R.string.parent_motion_switch),
+            baby.motion,
+            { on -> command(CommandPayload(CommandPayload.MOTION, on = on)) },
+            aide = stringResource(R.string.parent_motion_hint),
+        )
         if (baby.motion) {
             Puces(
                 listOf("LOW" to stringResource(R.string.parent_sensitivity_low), "MEDIUM" to stringResource(R.string.parent_sensitivity_medium), "HIGH" to stringResource(R.string.parent_sensitivity_high)),
                 baby.motionSensitivity,
-                { level -> ParentListenState.request(ParentRequest.Command(CommandPayload(CommandPayload.MOTION, on = true, level = level))) },
+                { level -> command(CommandPayload(CommandPayload.MOTION, on = true, level = level)) },
             )
         }
-        Aide(stringResource(R.string.parent_motion_hint))
     }
 }
 
@@ -519,6 +540,9 @@ private fun NightModeOverlay(snapshot: ListenSnapshot, now: Long, onExit: () -> 
             Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 Text(snapshot.babyName.orEmpty(), color = dim, style = MaterialTheme.typography.titleSmall)
                 Halo(etat = content.etat, mot = stringResource(content.mot), dessous = content.dessous, attenue = true)
+                snapshot.snoozedUntilMillis?.let {
+                    Text(stringResource(R.string.parent_snoozed_title, formatTime(it)), color = colors.ambre.copy(alpha = 0.6f), style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+                }
                 if (!level.isStale(now)) {
                     LevelMeter(level, stringResource(R.string.parent_noise_title), Modifier.padding(horizontal = 32.dp), showHistory = false, calm = dim, alert = colors.ambre.copy(alpha = 0.6f), track = colors.encre.copy(alpha = 0.08f), marker = dim)
                 }
@@ -551,7 +575,7 @@ private fun Metrics(snapshot: ListenSnapshot, now: Long) {
         LigneInfo(
             stringResource(R.string.parent_metric_alert),
             snapshot.lastAlert?.let {
-                val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it.at))
+                val time = formatTime(it.at)
                 stringResource(
                     when (it.kind) {
                         AlertPayload.KIND_CRY -> R.string.parent_alert_kind_cry
@@ -564,6 +588,8 @@ private fun Metrics(snapshot: ListenSnapshot, now: Long) {
         )
     }
 }
+
+internal fun formatTime(atMillis: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(atMillis))
 
 /** Durée courte pour le halo : « 42 s », « 18 min », « 2 h 14 ». */
 internal fun formatSince(millis: Long): String {

@@ -22,12 +22,13 @@ class BabyStatusTest {
         assertEquals(1_000L, status.lullabyEndsAtMillis)
         assertNull(status.lullabyLeftMs)
         assertNull(status.lan)
+        assertNull("volume non réglable d'ici", status.volume)
         assertFalse(status.micLost)
     }
 
     @Test
     fun `aller et retour, et champ inconnu ignoré`() {
-        val status = BabyStatus(lullabyLeftMs = 600_000, micLost = true, detectionPaused = true, lan = "192.168.1.20:41234")
+        val status = BabyStatus(lullabyLeftMs = 600_000, volume = 0.47, micLost = true, detectionPaused = true, lan = "192.168.1.20:41234")
         val sent = status.toMessage()
         assertEquals(status, sent.decodePayload(BabyStatus.serializer()))
         val newer = sent.copy(payload = buildJsonObject {

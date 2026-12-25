@@ -8,7 +8,7 @@ Ce document fait l'inventaire de ce qui protège la chambre, de ce qui a été v
 | --- | --- |
 | Son et image de la chambre | Maximale |
 | Alertes (heures de pleurs, rythme de sommeil), état (batterie, berceuse) | Élevée : révèle la vie du foyer |
-| Commandes (veilleuse, berceuse, sensibilité) | Élevée : un intrus pourrait déranger l'enfant |
+| Commandes (veilleuse, berceuse, volume, sensibilité) | Élevée : un intrus pourrait déranger l'enfant |
 | Identité des appareils, liste de la famille | Moyenne |
 
 ## Qui peut attaquer

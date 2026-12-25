@@ -2,6 +2,7 @@
 
 - Statut : accepté
 - Date : 2026-12-08
+- Complété par : [ADR 0020](0020-berceuses-volume-report.md) (berceuses jouées par de vraies notes enregistrées, volume réglable à distance)
 
 ## Décisions
 

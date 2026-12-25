@@ -50,7 +50,7 @@ internal object ParentAlerts {
     /**
      * @param screen écran d'alerte à afficher par-dessus le verrouillage (si Android l'autorise), en plus de la
      *   notification ; `null` pour ce qui peut attendre le matin.
-     * @param action bouton facultatif (« Écouter », « J'ai vu »).
+     * @param actions boutons facultatifs (« Écouter », « Reporter 10 min », « J'ai vu »).
      * @param dismissed envoyé quand l'utilisateur balaie la notification.
      */
     fun post(
@@ -59,7 +59,7 @@ internal object ParentAlerts {
         title: String,
         text: String,
         screen: PendingIntent?,
-        action: Pair<String, PendingIntent>? = null,
+        actions: List<Pair<String, PendingIntent>> = emptyList(),
         dismissed: PendingIntent? = null,
     ) {
         val manager = ensureChannel(context)
@@ -82,7 +82,7 @@ internal object ParentAlerts {
             // retrait, les alertes suivantes sonnaient écran noir.
             manager.cancel(id)
         }
-        action?.let { (label, intent) -> builder.addAction(0, label, intent) }
+        actions.forEach { (label, intent) -> builder.addAction(0, label, intent) }
         manager.notify(id, builder.build())
     }
 

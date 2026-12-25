@@ -152,6 +152,7 @@ class BabyMonitorService : LifecycleService() {
     @Volatile
     private var pairing: PairingWindow? = null
     private var lullaby: LullabyPlayer? = null
+    private val phoneVolume by lazy { PhoneVolume(this) }
     private var wakeLock: PowerManager.WakeLock? = null
     private val wifiAwake by lazy { WifiAwake(this, "babyphone:monitor") }
     /** La surveillance tourne. Sans elle, le service peut ne servir qu'à ajouter un parent (voir [startPairingOnly]). */
@@ -230,7 +231,11 @@ class BabyMonitorService : LifecycleService() {
             started = true
             acquireLocks()
             sensors.start()
-            lullaby = LullabyPlayer(this, lifecycleScope, detector) { lifecycleScope.launch(serial) { onLullabyStopped() } }
+            lullaby = LullabyPlayer(
+                this, lifecycleScope, detector,
+                onVolumeChanged = { lifecycleScope.launch(serial) { broadcastStatus() } },
+                onFinished = { lifecycleScope.launch(serial) { onLullabyStopped() } },
+            )
             lifecycleScope.launch(serial) { startMonitoring() }
         }
         when (intent?.action) {
@@ -241,7 +246,7 @@ class BabyMonitorService : LifecycleService() {
                     action = intent.getStringExtra(EXTRA_ACTION).orEmpty(),
                     scape = intent.getStringExtra(EXTRA_SCAPE),
                     minutes = intent.getIntExtra(EXTRA_MINUTES, 30),
-                    volume = intent.getDoubleExtra(EXTRA_VOLUME, 0.6),
+                    volume = intent.getDoubleExtra(EXTRA_VOLUME, 1.0),
                     on = intent.getBooleanExtra(EXTRA_ON, false),
                     color = intent.getStringExtra(EXTRA_COLOR),
                     brightness = intent.getDoubleExtra(EXTRA_BRIGHTNESS, 0.3),
@@ -295,7 +300,7 @@ class BabyMonitorService : LifecycleService() {
 
         ensureLanServer()
         announce(cfg)
-        BabyMonitorState.update { it.copy(running = true, address = localIpv4()?.let { ip -> "$ip:$lanPort" }) }
+        BabyMonitorState.update { it.copy(running = true, address = localIpv4()?.let { ip -> "$ip:$lanPort" }, volume = phoneVolume.get()) }
 
         lifecycleScope.launch { store.config.collect { next -> withContext(serial) { onConfig(next) } } }
         lifecycleScope.launch { BabyMonitorState.screenVisible.collect { withContext(serial) { broadcastStatus() } } }
@@ -555,6 +560,8 @@ class BabyMonitorService : LifecycleService() {
     }
 
     private fun broadcastStatus() {
+        val volume = phoneVolume.get()
+        if (volume != BabyMonitorState.snapshot.value.volume) BabyMonitorState.update { it.copy(volume = volume) }
         if (links.isNotEmpty()) broadcast(status().toMessage())
     }
 
@@ -718,10 +725,12 @@ class BabyMonitorService : LifecycleService() {
                     onLullabyStopped()
                 } else {
                     val minutes = (command.minutes ?: 30).coerceIn(1, 240)
-                    lullaby?.play(scape, minutes, (command.volume ?: 0.6).coerceIn(0.05, 1.0))
+                    // Les parents à jour règlent le volume du téléphone (VOLUME) ; les autres n'envoient que ce niveau-ci.
+                    lullaby?.play(scape, minutes, (command.volume ?: 1.0).coerceIn(0.05, 1.0))
                     BabyMonitorState.update { it.copy(lullaby = scape, lullabyEndsAtMillis = System.currentTimeMillis() + minutes * 60_000L) }
                 }
             }
+            CommandPayload.VOLUME -> command.volume?.let(phoneVolume::set)
             CommandPayload.TALK -> if (from != null) setTalking(from, command.on == true)
             CommandPayload.MOTION -> {
                 val level = Sensitivity.entries.firstOrNull { it.name == command.level }
@@ -992,6 +1001,7 @@ class BabyMonitorService : LifecycleService() {
             lullaby = snapshot.lullaby?.name,
             lullabyEndsAtMillis = snapshot.lullabyEndsAtMillis,
             lullabyLeftMs = snapshot.lullabyEndsAtMillis?.let { maxOf(0, it - System.currentTimeMillis()) },
+            volume = Math.round(phoneVolume.get() * 100) / 100.0,
             nightLight = snapshot.nightLight != null,
             screenVisible = BabyMonitorState.screenVisible.value,
             detectionPaused = detector.paused || snapshot.lullabyTooLoud || snapshot.micLost,
@@ -1140,12 +1150,20 @@ class BabyMonitorService : LifecycleService() {
         }
 
         /** Berceuse depuis l'écran du bébé ; `scape = null` l'arrête. */
-        fun lullaby(context: Context, scape: Soundscape?, minutes: Int, volume: Double) {
+        fun lullaby(context: Context, scape: Soundscape?, minutes: Int) {
             context.startService(
                 Intent(context, BabyMonitorService::class.java).setAction(ACTION_COMMAND)
                     .putExtra(EXTRA_ACTION, CommandPayload.LULLABY)
                     .putExtra(EXTRA_SCAPE, scape?.name)
-                    .putExtra(EXTRA_MINUTES, minutes)
+                    .putExtra(EXTRA_MINUTES, minutes),
+            )
+        }
+
+        /** Volume de ce téléphone (0..1), réglé depuis son écran. */
+        fun volume(context: Context, volume: Double) {
+            context.startService(
+                Intent(context, BabyMonitorService::class.java).setAction(ACTION_COMMAND)
+                    .putExtra(EXTRA_ACTION, CommandPayload.VOLUME)
                     .putExtra(EXTRA_VOLUME, volume),
             )
         }

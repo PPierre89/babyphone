@@ -75,7 +75,7 @@ Un seul mouvement permanent : la **respiration du halo**. Lente (5 s) quand c'es
 
 ### Iconographie
 
-Un jeu d'icônes maison : grille de 24, trait de 1,8, extrémités et angles arrondis, aucun remplissage. Il reprend la douceur de Fraunces Soft. Icônes : micro, caméra, veilleuse (croissant), berceuse, cadenas, réglages, journal, appairer (QR), Wi-Fi, NAS, batterie, mouvement, température, photo, arrêt, écoute (casque), cloche, plus, retour, alerte, échanger, téléphone, lumière, yeux clos (mode nuit). Les tracés sont dans l'app (`android/core/ui/.../BabyphoneIcons.kt`). Pas d'emoji dans l'interface.
+Un jeu d'icônes maison : grille de 24, trait de 1,8, extrémités et angles arrondis, aucun remplissage. Il reprend la douceur de Fraunces Soft. Icônes : micro, caméra, veilleuse (croissant), berceuse, cadenas, réglages, journal, appairer (QR), Wi-Fi, NAS, batterie, mouvement, température, photo, arrêt, écoute (casque), volume, cloche, report (réveil), plus, retour, alerte, échanger, téléphone, lumière, yeux clos (mode nuit). Les tracés sont dans l'app (`android/core/ui/.../BabyphoneIcons.kt`). Pas d'emoji dans l'interface.
 
 ## Logo
 
@@ -92,17 +92,17 @@ Un jeu d'icônes maison : grille de 24, trait de 1,8, extrémités et angles arr
 L'ordre est toujours le même, du plus urgent au plus rare. L'état et les gestes de la nuit tiennent sans défiler sur un écran de 360 × 740 :
 
 1. **État** : le halo (parent) ou l'écran de veille noir (bébé).
-2. **Gestes de la nuit** : parler, veilleuse, berceuse, vidéo.
+2. **Gestes de la nuit** : parler, veilleuse, berceuse, vidéo, mode nuit. Le bouton « Berceuse » devient « Arrêter la berceuse » pendant qu'elle joue : l'arrêt est toujours au même endroit, en un appui.
 3. **Ce qui demande attention** : bandeaux.
 4. **Réglages et journal**, plus bas, dans des cartes.
 
 Le **mode nuit** du parent et la **veille** du téléphone bébé sont des écrans noirs purs : seuls restent le nom de la chambre, l'état et une jauge, en encre à 40 %. « Pleurs » et « Injoignable » gardent leur pleine intensité : il faut les voir de loin. Un appui rend l'écran normal.
 
-L'**écran d'alerte** s'affiche par-dessus le verrouillage : fond noir, thème Nuit à toute heure, le halo en direct et deux grands boutons au plus. Il se lit à demi réveillé : pas de réglage, pas de détail. En paysage, les boutons passent à droite du halo.
+L'**écran d'alerte** s'affiche par-dessus le verrouillage : fond noir, thème Nuit à toute heure, le halo en direct et trois grands boutons au plus (écouter, reporter 10 min, couper l'alarme). Il se lit à demi réveillé : pas de réglage, pas de détail. En paysage, les boutons passent à droite du halo.
 
 ## Dans l'app Android
 
-Le thème vit dans le module `core:ui` (`fr.penpenic.babyphone.core.ui.theme`) : `BabyphoneTheme`, `BabyphoneColors` (mêmes noms que ces jetons, en camelCase : `ambreVoile`, `encreDouce`…), `BabyphoneType`, `BabyphoneShapes`, et les composants `Halo`, `Horizon`, `ParlerButton`, `ActionRonde`, `Puces`, `Reglage`, `Carte`, `Bandeau`, `Sceau`. Les écrans des modules `feature:*` n'emploient aucune couleur en dur : ils passent par ces jetons.
+Le thème vit dans le module `core:ui` (`fr.penpenic.babyphone.core.ui.theme`) : `BabyphoneTheme`, `BabyphoneColors` (mêmes noms que ces jetons, en camelCase : `ambreVoile`, `encreDouce`…), `BabyphoneType`, `BabyphoneShapes`, et les composants `Halo`, `Horizon`, `ParlerButton`, `ActionRonde`, `Puces`, `Reglage`, `Carte`, `Bandeau`, `VolumeReglage`, `Sceau`. Les écrans des modules `feature:*` n'emploient aucune couleur en dur : ils passent par ces jetons.
 
 ## Fichiers
 

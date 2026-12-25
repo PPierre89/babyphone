@@ -22,7 +22,7 @@ Application babyphone pour Android : un vieux téléphone posé dans la chambre 
 | Écoute en direct, écran éteint, reconnexion automatique | Alertes seules, très économe : son à la demande |
 | Détection des pleurs (distinguée des autres bruits), sensibilité réglable | Alerte si le téléphone bébé est injoignable ou sa batterie faible |
 | Vidéo à la demande | Parler au bébé (appui maintenu) |
-| Veilleuse pilotable à distance | Berceuses et bruits blanc, rose, brun, vagues, cœur, avec minuterie |
+| Veilleuse pilotable à distance | Berceuses à la harpe, au piano et au vibraphone, bruits blanc, rose, brun, vagues, cœur, avec minuterie ; volume réglable depuis le téléphone parent |
 | Indicateur de bruit en direct, seuil adapté au bruit de fond | Détection de mouvement par la caméra (analysée sur le téléphone bébé) |
 | Journal de la nuit : réveils, activité, plus long calme, partage | Luminosité (et température si capteur) de la chambre |
 | Écoute renforcée, mode nuit, photo, image dans l'image | Plusieurs parents, plusieurs chambres |
@@ -52,7 +52,7 @@ android/                 Application Android (Kotlin, Jetpack Compose)
 ├── core/crypto/         Clé d'appareil et clés de lien (Android Keystore), preuve d'appairage, AES-GCM
 ├── core/data/           Appairages et réglages (DataStore, jamais sauvegardés dans le cloud)
 ├── core/detection/      Détection des pleurs : niveau sonore puis hauteur de la voix
-├── core/media/          WebRTC audio/vidéo, talk-back, caméra, berceuses synthétisées
+├── core/media/          WebRTC audio/vidéo, talk-back, caméra, berceuses et bruits apaisants
 ├── core/network/        Messages, TLS épinglé sur le Wi-Fi (mDNS), client NAS, scellement des messages
 ├── feature/pairing/     QR code d'appairage : format, affichage, lecture
 ├── feature/baby/        Service de la chambre : diffusion, détection, appairage, veilleuse, berceuses
@@ -149,3 +149,4 @@ Modèle de menace, mesures et résultats de l'audit : [docs/securite.md](docs/se
 - [0017 — Charte graphique « lune-berceau »](docs/adr/0017-charte-graphique.md)
 - [0018 — Détecter les pleurs pendant une berceuse](docs/adr/0018-detection-pendant-berceuse.md)
 - [0019 — Retrouver le téléphone bébé, et dire quand il se tait](docs/adr/0019-reconnexion.md)
+- [0020 — De vraies berceuses, un seul volume, et des alertes qu'on peut reporter](docs/adr/0020-berceuses-volume-report.md)

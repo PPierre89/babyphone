@@ -17,6 +17,11 @@ data class BabyStatus(
     val lullabyEndsAtMillis: Long? = null,
     /** Temps restant de la berceuse (ms) : indifférent à l'heure réglée sur chaque téléphone. */
     val lullabyLeftMs: Long? = null,
+    /**
+     * Volume du téléphone bébé (0..1) : berceuses et voix des parents. `null` : version trop ancienne pour qu'un parent
+     * le règle ([CommandPayload.VOLUME]) ou lance les berceuses récentes.
+     */
+    val volume: Double? = null,
     val nightLight: Boolean = false,
     /** L'écran du téléphone bébé est-il visible (veilleuse affichable) ? */
     val screenVisible: Boolean = false,
@@ -55,7 +60,7 @@ data class AlertPayload(val kind: String, val levelDbfs: Double, val at: Long) {
 }
 
 /**
- * Commande d'un parent : [action] vaut [LULLABY], [NIGHT_LIGHT] ou [SENSITIVITY].
+ * Commande d'un parent : [action] vaut [LULLABY], [VOLUME], [NIGHT_LIGHT], [SENSITIVITY]…
  * Les champs inutiles pour une action sont ignorés ; le bébé valide chaque valeur.
  */
 @Serializable
@@ -72,6 +77,9 @@ data class CommandPayload(
 ) {
     companion object {
         const val LULLABY = "lullaby"
+
+        /** Volume du téléphone bébé : `volume` de 0 à 1, à tout moment, berceuse en cours ou non. */
+        const val VOLUME = "volume"
         const val NIGHT_LIGHT = "nightlight"
         const val SENSITIVITY = "sensitivity"
 
