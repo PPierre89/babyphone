@@ -15,7 +15,7 @@ import kotlin.random.Random
  * les bruits sont synthétisés.
  *
  * @param level réglé pour que toutes les ambiances aient la même force à l'oreille.
- * @param recent absente des versions 0.6 et précédentes : un téléphone bébé pas à jour prendrait son nom pour un arrêt.
+ * @param recent arrivée avec le volume réglable à distance : un téléphone bébé plus ancien prendrait son nom pour un arrêt.
  */
 enum class Soundscape(val label: String, internal val level: Double, internal val score: (() -> Score)? = null, val recent: Boolean = false) {
     WHITE_NOISE("Bruit blanc", 0.13),
