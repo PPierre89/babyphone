@@ -14,7 +14,8 @@ import kotlin.math.sqrt
  *    variations du micro et de la référence se ressemblent le plus. Des pleurs ne ressemblent à aucun retard : ils
  *    ne faussent pas la recherche.
  * 2. **Gain** de chaque bande : 30e centile de l'écart entre le micro et la référence quand la bande est jouée. Même
- *    idée que le bruit de fond de [SoundDetector] : les pleurs, entrecoupés, le déplacent peu.
+ *    idée que le bruit de fond de [SoundDetector] : les pleurs, entrecoupés, le déplacent peu. Un second gain, à part,
+ *    pour ce que le haut-parleur ajoute en déformant le son : selon la note, une même bande contient l'un ou l'autre.
  * 3. **Reste** : une bande est gardée si elle dépasse d'au moins `marginDb` ce que la berceuse explique. Il en faut
  *    [MIN_BANDS] en même temps : des pleurs ont beaucoup d'harmoniques, une erreur du modèle en touche une ou deux.
  * 4. **Contrôle** avant la première alerte d'un épisode ([confirm]) : si ce qui dépasse ressemble encore à la berceuse (volume changé,
@@ -47,10 +48,14 @@ internal class PlaybackFilter {
     // Référence : niveaux par bande des dernières fenêtres, et leurs écarts à la moyenne (pour chercher le retard).
     private val refLevels = Array(RING) { DoubleArray(BandSpectrum.BANDS) }
     private val refSwings = Array(RING) { DoubleArray(BandSpectrum.BANDS) }
+
+    /** Ce qu'un petit haut-parleur peut ajouter en déformant le son, par bande. */
+    private val refHarmonics = Array(RING) { DoubleArray(BandSpectrum.BANDS) }
     private val refMean = DoubleArray(BandSpectrum.BANDS)
     private var refCount = 0L
     private var refStart = 0L
     private var refBuffer = DoubleArray(0)
+    private var harmonicBuffer = DoubleArray(0)
     private var refFilled = 0
     private var refRate = 0
     private var refPeak = MIN_PEAK
@@ -77,8 +82,15 @@ internal class PlaybackFilter {
     private val played = DoubleArray(BandSpectrum.BANDS)
     private val steady = DoubleArray(BandSpectrum.BANDS)
     private val direct = DoubleArray(BandSpectrum.BANDS)
+    private val both = DoubleArray(BandSpectrum.BANDS)
+    private val playedHarmonics = DoubleArray(BandSpectrum.BANDS)
+    private val directHarmonics = DoubleArray(BandSpectrum.BANDS)
     private var playedTotal = SILENCE
+
+    /** Force habituelle de la berceuse telle qu'elle est envoyée : dit si l'instant est un silence entre deux morceaux. */
+    private var usualTotal = SILENCE
     private val gains = Quantiles()
+    private val harmonicGains = Quantiles()
     private val leaks = Quantiles()
     private var roomDbfs = SILENCE
     private val kept = BooleanArray(BandSpectrum.BANDS)
@@ -108,6 +120,7 @@ internal class PlaybackFilter {
         if (sampleRateHz / factor != refRate) {
             refRate = sampleRateHz / factor
             refBuffer = DoubleArray(refRate * SoundDetector.WINDOW_MS / 1000)
+            harmonicBuffer = DoubleArray(refBuffer.size)
             refFilled = 0
         }
         var i = 0
@@ -125,26 +138,30 @@ internal class PlaybackFilter {
     }
 
     private fun addReference() {
-        // Un petit haut-parleur déforme : il ajoute des harmoniques que la partition ne contient pas. On les ajoute à
-        // la référence pour savoir où les attendre ; leur force réelle est apprise avec les gains.
+        // Un petit haut-parleur déforme : il ajoute des harmoniques que la partition ne contient pas. On les calcule à
+        // part pour savoir où les attendre ; leur force réelle, très variable d'un téléphone à l'autre, est apprise.
         var peak = MIN_PEAK
         for (v in refBuffer) peak = maxOf(peak, abs(v))
         refPeak = maxOf(peak, refPeak * PEAK_DECAY)
         for (i in refBuffer.indices) {
             val x = refBuffer[i] / refPeak
-            refBuffer[i] = refPeak * (x + DISTORTION * x * x + DISTORTION * x * x * x)
+            harmonicBuffer[i] = refPeak * DISTORTION * x * x * (1 + x)
         }
         val slot = (refCount % RING).toInt()
         val levels = refLevels[slot]
+        val harmonics = refHarmonics[slot]
         spectrum.analyse(refBuffer, refRate, levels)
-        val floor = total(levels) - SWING_RANGE_DB
-        swing(levels, floor, refMean, refSwings[slot], first = refCount == refStart)
+        spectrum.analyse(harmonicBuffer, refRate, harmonics)
+        for (b in levels.indices) both[b] = BandSpectrum.db(BandSpectrum.power(levels[b]) + BandSpectrum.power(harmonics[b]))
+        val floor = total(both) - SWING_RANGE_DB
+        swing(both, floor, refMean, refSwings[slot], first = refCount == refStart)
         refCount++
     }
 
     /** Volume ou haut-parleur changé : les gains appris ne valent plus rien. */
     fun forget() {
         gains.clear()
+        harmonicGains.clear()
         leaks.clear()
         echoDbfs = SILENCE
         needDbfs = SILENCE
@@ -162,7 +179,9 @@ internal class PlaybackFilter {
         lag = UNKNOWN_LAG
         sinceLock = 0
         played.fill(SILENCE)
+        playedHarmonics.fill(SILENCE)
         playedTotal = SILENCE
+        usualTotal = SILENCE
     }
 
     /**
@@ -184,29 +203,39 @@ internal class PlaybackFilter {
         val hearing = readReference(index - lag)
         val step = if (crying) STEP_DB * CRYING_STEP else STEP_DB
         val activeFrom = playedTotal - ACTIVE_RANGE_DB
-        val currentFrom = total(direct) - ACTIVE_RANGE_DB
+        val directTotal = total(direct)
+        val currentFrom = directTotal - ACTIVE_RANGE_DB
+        // Pendant un silence de la musique, le micro n'entend que la chambre : l'écart n'apprend rien du haut-parleur, et
+        // la reprise paraîtrait bien plus forte qu'elle n'est.
+        usualTotal = maxOf(usualTotal - LEVEL_DECAY_DB / 4, directTotal)
+        val learning = hearing && directTotal > usualTotal - QUIET_DB
         val roomBand = roomDbfs - ROOM_BAND_DB
         var count = 0
         var echo = 0.0
         for (b in kept.indices) {
             val mic = micLevels[b]
             val isPlayed = played[b] > activeFrom && played[b] > INAUDIBLE_DBFS
-            var known = true
+            val isDistorted = playedHarmonics[b] > activeFrom && playedHarmonics[b] > INAUDIBLE_DBFS
+            val gainKnown = isPlayed && gains.known(b)
+            val harmonicGainKnown = isDistorted && harmonicGains.known(b)
             var level = roomBand
             if (leaks.known(b)) level = maxOf(level, playedTotal + leaks[b])
-            if (isPlayed) {
-                known = gains.known(b)
-                if (known) level = maxOf(level, played[b] + gains[b])
-            }
+            if (gainKnown) level = maxOf(level, played[b] + gains[b])
+            if (harmonicGainKnown) level = maxOf(level, playedHarmonics[b] + harmonicGains[b])
+            val known = if (isPlayed) gainKnown else harmonicGainKnown || !isDistorted
             expected[b] = level
             echo += BandSpectrum.power(level)
             kept[b] = known && mic > level + marginDb
             if (kept[b]) count++
-            if (!hearing) continue
+            if (!learning) continue
             // Gain appris sur le son présent, jamais sur ce qu'il en reste dans la pièce : le rapport serait faux.
-            if (isPlayed && direct[b] > currentFrom && steady[b] > INAUDIBLE_DBFS && steady[b] > played[b] - STEADY_DB) {
-                gains.learn(b, mic - direct[b], step)
-            } else if (!isPlayed && playedTotal > INAUDIBLE_DBFS) {
+            if (isPlayed && direct[b] >= directHarmonics[b] - WRITTEN_DB) {
+                val present = direct[b] > currentFrom && steady[b] > INAUDIBLE_DBFS && steady[b] > played[b] - STEADY_DB
+                if (present) gains.learn(b, mic - direct[b], step)
+            } else if (isDistorted) {
+                val present = directHarmonics[b] > currentFrom && directHarmonics[b] > playedHarmonics[b] - STEADY_DB
+                if (present) harmonicGains.learn(b, mic - directHarmonics[b], step)
+            } else if (playedTotal > INAUDIBLE_DBFS) {
                 leaks.learn(b, mic - playedTotal, step)
             }
         }
@@ -273,9 +302,13 @@ internal class PlaybackFilter {
 
     /** Son joué à l'instant [at] : maximum sur trois fenêtres (retard imprécis), puis décroissance de la pièce. */
     private fun readReference(at: Long): Boolean {
-        for (b in played.indices) played[b] = maxOf(SILENCE, played[b] - ROOM_DECAY_DB)
+        for (b in played.indices) {
+            played[b] = maxOf(SILENCE, played[b] - ROOM_DECAY_DB)
+            playedHarmonics[b] = maxOf(SILENCE, playedHarmonics[b] - ROOM_DECAY_DB)
+        }
         playedTotal = maxOf(SILENCE, playedTotal - ROOM_DECAY_DB)
         direct.fill(SILENCE)
+        directHarmonics.fill(SILENCE)
         steady.fill(0.0)
         var complete = true
         for (i in at - 1..at + 1) {
@@ -284,12 +317,17 @@ internal class PlaybackFilter {
                 continue
             }
             val levels = refLevels[(i % RING).toInt()]
+            val harmonics = refHarmonics[(i % RING).toInt()]
             for (b in levels.indices) {
                 direct[b] = maxOf(direct[b], levels[b])
+                directHarmonics[b] = maxOf(directHarmonics[b], harmonics[b])
                 steady[b] = minOf(steady[b], levels[b])
             }
         }
-        for (b in played.indices) played[b] = maxOf(played[b], direct[b])
+        for (b in played.indices) {
+            played[b] = maxOf(played[b], direct[b])
+            playedHarmonics[b] = maxOf(playedHarmonics[b], directHarmonics[b])
+        }
         playedTotal = maxOf(playedTotal, total(direct))
         return complete
     }
@@ -419,12 +457,19 @@ internal class PlaybackFilter {
         private const val QUANTILE = 0.3
         private const val STEP_DB = 0.04 // environ 1 dB en 3 s vers le haut
         private const val CRYING_STEP = 0.125
-        private const val ACTIVE_RANGE_DB = 35.0
+
+        /**
+         * Une bande compte comme jouée jusqu'à 55 dB sous le total : les harmoniques d'un vrai instrument, très faibles
+         * dans le son envoyé, ressortent au micro, car un petit haut-parleur éteint surtout les graves qui font ce total.
+         */
+        private const val ACTIVE_RANGE_DB = 55.0
         private const val STEADY_DB = 12.0
         private const val ROOM_DECAY_DB = 2.0
         private const val ROOM_BAND_DB = 10.0
 
+        /** Déformation supposée, volontairement forte. Une note jusqu'à 10 dB sous elle l'emporte encore sur la vraie. */
         private const val DISTORTION = 0.2
+        private const val WRITTEN_DB = 10.0
         private const val MIN_PEAK = 1e-4
         private const val PEAK_DECAY = 0.995
 
@@ -434,6 +479,7 @@ internal class PlaybackFilter {
         /** Au-delà, même des pleurs francs à 1,5 m (environ -25 à -15 dBFS) risquent de ne pas ressortir. */
         private const val MAX_NEED_DBFS = -20.0
         private const val LEVEL_DECAY_DB = 0.04
+        private const val QUIET_DB = 25.0
 
         /** Au-delà, le micro sature : ce qu'il entend n'a plus de rapport simple avec ce qui est joué. */
         private const val MAX_ECHO_DBFS = -16.0

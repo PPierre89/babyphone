@@ -61,6 +61,8 @@ data class ListenSnapshot(
     val clockSkewMs: Long? = null,
     /** Le parent a répondu « J'ai vu » à la panne en cours : l'alarme ne sonne plus que pour un rappel. */
     val alarmSeen: Boolean = false,
+    /** Alertes de la chambre reportées jusqu'à cette heure (voir [AlertSnooze]), ou null. */
+    val snoozedUntilMillis: Long? = null,
 )
 
 /** Panne qui empêche toute alerte de pleurs, et que l'application fait sonner jusqu'à « J'ai vu ». */

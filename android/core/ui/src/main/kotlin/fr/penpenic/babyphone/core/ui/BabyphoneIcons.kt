@@ -24,6 +24,7 @@ object BabyphoneIcons {
     val Camera: ImageVector by lazy { icon("Camera", "M4 7.5h10a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z M16 11l5-3v8l-5-3") }
     val Veilleuse: ImageVector by lazy { icon("Veilleuse", "M14.5 4.2a7.5 7.5 0 1 0 5.3 11.5A6.5 6.5 0 0 1 14.5 4.2z") }
     val Berceuse: ImageVector by lazy { icon("Berceuse", "M9 18.5a2.5 2.5 0 1 1-5 0a2.5 2.5 0 0 1 5 0z M9 18.5V6l10-2v12 M19 16a2.5 2.5 0 1 1-5 0a2.5 2.5 0 0 1 5 0z") }
+    val Volume: ImageVector by lazy { icon("Volume", "M4 10v4h3.5l4.5 3.8V6.2L7.5 10z M15.5 9.2a4 4 0 0 1 0 5.6 M18.2 6.8a7.4 7.4 0 0 1 0 10.4") }
     val Cadenas: ImageVector by lazy { icon("Cadenas", "M6.5 10.5h11a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 19v-7a1.5 1.5 0 0 1 1.5-1.5z M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5") }
     val Reglages: ImageVector by lazy { icon("Reglages", "M4 7h8 M18 7h2 M4 17h2 M12 17h8 M12 7a3 3 0 1 0 6 0a3 3 0 1 0-6 0z M6 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0z") }
     val Journal: ImageVector by lazy { icon("Journal", "M7 4.5h10a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2z M9 9h6 M9 13h6 M9 17h3") }
@@ -37,6 +38,7 @@ object BabyphoneIcons {
     val Arret: ImageVector by lazy { icon("Arret", "M8.5 6h7A2.5 2.5 0 0 1 18 8.5v7a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 6 15.5v-7A2.5 2.5 0 0 1 8.5 6z") }
     val Ecoute: ImageVector by lazy { icon("Ecoute", "M4 15v-3a8 8 0 0 1 16 0v3 M4 15a2 2 0 0 1 2-2h1v6H6a2 2 0 0 1-2-2z M20 15a2 2 0 0 0-2-2h-1v6h1a2 2 0 0 0 2-2z") }
     val Cloche: ImageVector by lazy { icon("Cloche", "M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z M10 20.5a2 2 0 0 0 4 0") }
+    val Report: ImageVector by lazy { icon("Report", "M12 5.5a7.5 7.5 0 1 0 0 15a7.5 7.5 0 0 0 0-15z M12 9v4l2.8 1.8 M4 6.2L7 3.7 M20 6.2l-3-2.5") }
     val Plus: ImageVector by lazy { icon("Plus", "M12 5v14 M5 12h14") }
     val Retour: ImageVector by lazy { icon("Retour", "M15 5l-7 7 7 7") }
     val Alerte: ImageVector by lazy { icon("Alerte", "M10.3 4.9a2 2 0 0 1 3.4 0l7 12.1A2 2 0 0 1 19 20H5a2 2 0 0 1-1.7-3z M12 10v4 M12 17h.01") }

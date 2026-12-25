@@ -80,6 +80,8 @@ data class LocalConfig(
     val motionSensitivity: Sensitivity = Sensitivity.MEDIUM,
     /** Côté parent : amplification du son reçu (1 = normal), pour entendre un bébé qui chuchote. */
     val listenGain: Double = 1.0,
+    /** Côté parent : dernière berceuse lancée (nom de Soundscape), que le bouton « Berceuse » relance. */
+    val lullaby: String? = null,
     val paired: List<PairedDevice> = emptyList(),
 ) {
     fun device(id: String): PairedDevice? = paired.firstOrNull { it.id == id }

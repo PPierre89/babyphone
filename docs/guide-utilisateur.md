@@ -39,14 +39,22 @@ Les alertes sonnent sur le **volume alarme** : elles réveillent même télépho
 
 Téléphone verrouillé, l'**écran d'alerte** montre l'état de la chambre en direct et la jauge de bruit, sans déverrouiller :
 
-- pleurs : **Écouter la chambre** ou **Couper l'alarme** (elle sonnera de nouveau si bébé pleure encore) ;
+- pleurs : **Écouter la chambre**, **Reporter 10 min** ou **Couper l'alarme** (elle sonnera de nouveau si bébé pleure encore) ;
 - téléphone bébé injoignable ou micro coupé : **J'ai vu**. L'alarme sonne toutes les 30 secondes pendant 5 minutes, puis toutes les 2 minutes, tant que personne ne répond. Après « J'ai vu », un rappel sonne toutes les 10 minutes tant que la panne dure. Le même bouton existe sur la notification et dans l'application.
+
+### Reporter une alerte de 10 minutes
+
+Vous êtes déjà levé, ou bébé râle avant de se rendormir : touchez **Reporter 10 min** sur la notification ou l'écran d'alerte, ou **Reporter les alertes 10 min** dans l'application. Ce téléphone ne sonne plus pour les pleurs, les bruits et les mouvements pendant 10 minutes ; le halo et le journal continuent de les montrer. Si bébé pleure encore après, l'alarme sonne de nouveau dans les 30 secondes environ.
+
+- Un bandeau et la notification permanente disent jusqu'à quand, avec **Réactiver** pour y mettre fin.
+- Seul ce téléphone se tait : l'autre parent reste prévenu.
+- Une panne (téléphone bébé injoignable, micro coupé, écoute arrêtée) sonne quand même.
 
 Sur l'écran d'écoute :
 
 - **Me prévenir pour** : *Bruit ou mouvement* (par défaut), *Pleurs* seulement, ou *Rien*.
 - **Calme depuis…** : le temps écoulé depuis la dernière alerte, ou depuis que la surveillance tourne sans trou (une coupure remet le compteur à zéro). « Calme » ne s'affiche que si le téléphone bébé répond vraiment et que sa détection est active. En dessous : la luminosité de la chambre (et sa température si le téléphone bébé a ce capteur, ce qui est rare).
-- **En pause** : aucune alerte de pleurs ne peut arriver, parce qu'un parent parle ou qu'une berceuse trop forte couvre les pleurs. Dans ce second cas, baissez son volume.
+- **En pause** : aucune alerte de pleurs ne peut arriver, parce qu'un parent parle ou qu'une berceuse trop forte couvre les pleurs. Dans ce second cas, baissez son volume, directement depuis votre téléphone.
 - **Micro coupé** : le téléphone bébé est joignable, mais un appel ou une autre application lui a pris le micro. Une notification prioritaire vous prévient au bout de 20 secondes environ ; la surveillance reprend seule dès que le micro est libre.
 - **Mode nuit** : écran noir à luminosité minimale, avec l'essentiel (calme ou alerte, niveau sonore). Touchez l'écran pour en sortir.
 - **Bruit dans la chambre** : une jauge en direct, avec un trait qui marque le seuil d'alerte, et l'historique de la dernière minute. Elle fonctionne aussi en mode alertes seules, sans écouter le son.
@@ -59,8 +67,11 @@ Pendant l'écoute :
 - **Vidéo** : allume la caméra du téléphone bébé, le temps que vous regardez. **Photo** enregistre l'image affichée dans votre galerie (*Images › Babyphone*). En quittant l'application, la vidéo continue dans une petite fenêtre (image dans l'image).
 - **Maintenir pour parler** : votre voix sort sur le téléphone bébé tant que vous appuyez ; le pouce peut glisser, seul le fait de le lever coupe le micro. Le reste du temps, le téléphone bébé ne joue aucun son reçu.
 - **Veilleuse** : allume une lumière douce sur l'écran du téléphone bébé (l'application doit y être ouverte).
-- **Berceuses** : bruit rose, vagues, battements de cœur ou mélodies, avec arrêt automatique. Les pleurs restent surveillés pendant ce temps : le téléphone bébé reconnaît le son qu'il joue et l'ignore. Plus la berceuse est forte, moins les pleurs ressortent : préférez un volume modéré, et des pleurs faibles peuvent passer inaperçus.
-- **Détection de mouvement** : la caméra du téléphone bébé reste allumée et prévient quand bébé bouge (3 sensibilités). L'image est analysée sur le téléphone bébé, rien n'est enregistré ni envoyé. Plus fiable avec la veilleuse ou une lumière tamisée ; le téléphone bébé chauffe un peu plus, gardez-le branché.
+- **Berceuse** : un appui lance la dernière choisie (Brahms la première fois). Pendant qu'elle joue, le même bouton devient **Arrêter la berceuse** ; la notification permanente permet aussi de l'arrêter sans ouvrir l'application. Le son s'éteint en 3 secondes, pour ne pas réveiller bébé.
+- **Berceuses** (plus bas) : six mélodies à la harpe, au piano et au vibraphone, et cinq bruits apaisants, avec arrêt automatique (15 minutes pour une mélodie, 30 pour un bruit).
+- **Volume du téléphone bébé** : se règle depuis votre téléphone, avant ou pendant la berceuse. C'est le même que celui des touches du téléphone bébé, et il vaut aussi pour votre voix quand vous parlez.
+- Pendant une berceuse, les pleurs restent surveillés : le téléphone bébé reconnaît le son qu'il joue et l'ignore. Plus la berceuse est forte, moins les pleurs ressortent : préférez un volume modéré, et des pleurs faibles peuvent passer inaperçus.
+- **Détection de mouvement** (dans sa carte, plus bas) : la caméra du téléphone bébé reste allumée et prévient quand bébé bouge (3 sensibilités). L'image est analysée sur le téléphone bébé, rien n'est enregistré ni envoyé. Plus fiable avec la veilleuse ou une lumière tamisée ; le téléphone bébé chauffe un peu plus, gardez-le branché.
 
 Réglages du téléphone parent : **Volume d'écoute** *Renforcé ×2* ou *×4* pour entendre les sons faibles (le bruit de fond est amplifié aussi).
 
@@ -108,7 +119,8 @@ Il faut le NAS configuré ([deploy/README.md](../deploy/README.md)), puis :
 | « Téléphone bébé injoignable » | Vérifier que le téléphone bébé est allumé, branché, sur le Wi-Fi, et que la notification « Babyphone actif » est présente |
 | Pas d'alerte de pleurs | Regarder la jauge *Bruit dans la chambre* : si les pleurs ne dépassent pas le trait, augmenter la sensibilité ou rapprocher le téléphone du lit. Vérifier *Me prévenir pour* et les notifications du téléphone parent |
 | « Micro coupé » | Un appel ou une autre application utilise le micro du téléphone bébé : raccrocher ou fermer l'application. Si rien ne l'utilise, arrêter puis relancer la surveillance |
-| « En pause · berceuse trop forte » | Baisser le volume de la berceuse. Si le message reste avec un son faible, mettre à jour l'application du téléphone bébé |
+| Pas de réglage du volume sur le téléphone parent | Mettre à jour l'application du téléphone bébé |
+| « En pause · berceuse trop forte » | Baisser le **volume du téléphone bébé** depuis le téléphone parent. Si le message reste avec un son faible, mettre à jour l'application du téléphone bébé |
 | « Aucune alerte ne peut sonner » | Les notifications de Babyphone sont coupées sur ce téléphone : toucher **Autoriser** |
 | « Les deux téléphones ne sont pas à la même heure » | À distance, les messages datés de plus de 2 minutes d'écart sont refusés, par sécurité. Activer la date et l'heure automatiques dans les réglages des deux téléphones |
 | Écho ou sifflement pendant un essai | Les deux téléphones sont trop proches : chacun capte le son de l'autre. Faire l'essai dans deux pièces différentes |

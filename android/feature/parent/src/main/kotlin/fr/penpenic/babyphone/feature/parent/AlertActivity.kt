@@ -114,6 +114,10 @@ class AlertActivity : ComponentActivity() {
                             silence()
                             finish()
                         },
+                        onSnooze = {
+                            ParentListenService.snooze(this, on = true)
+                            finish()
+                        },
                         onSeen = {
                             ParentListenService.acknowledge(this)
                             finish()
@@ -201,6 +205,7 @@ internal fun AlertScreen(
     ringing: Boolean,
     onListen: () -> Unit,
     onSilence: () -> Unit,
+    onSnooze: () -> Unit,
     onSeen: () -> Unit,
     onRestart: () -> Unit,
     onOpen: () -> Unit,
@@ -243,7 +248,7 @@ internal fun AlertScreen(
                 LevelMeter(level, stringResource(R.string.parent_noise_title), Modifier.padding(horizontal = 32.dp), showHistory = false)
             }
             // Une panne terminée a déjà coupé son alarme.
-            LiveActions(snapshot, ringing && kind == AlertKind.CRY, onListen, onSilence, onSeen)
+            LiveActions(snapshot, ringing && kind == AlertKind.CRY, onListen, onSilence, onSnooze.takeIf { kind == AlertKind.CRY && snapshot.snoozedUntilMillis == null }, onSeen)
         } else {
             Aide(stringResource(if (stopped) R.string.parent_stopped_screen else R.string.parent_alert_test_text), textAlign = TextAlign.Center)
             if (stopped) BoutonPrincipal(stringResource(R.string.parent_restart), onRestart, Modifier.fillMaxWidth(), icone = BabyphoneIcons.Ecoute)
@@ -281,7 +286,7 @@ private fun AlertColumn(modifier: Modifier, content: @Composable ColumnScope.() 
 }
 
 @Composable
-private fun LiveActions(snapshot: ListenSnapshot, ringing: Boolean, onListen: () -> Unit, onSilence: () -> Unit, onSeen: () -> Unit) {
+private fun LiveActions(snapshot: ListenSnapshot, ringing: Boolean, onListen: () -> Unit, onSilence: () -> Unit, onSnooze: (() -> Unit)?, onSeen: () -> Unit) {
     if (snapshot.outage() != null) {
         Aide(stringResource(R.string.parent_seen_hint), textAlign = TextAlign.Center)
         BoutonPrincipal(stringResource(R.string.parent_seen), onSeen, Modifier.fillMaxWidth())
@@ -290,6 +295,8 @@ private fun LiveActions(snapshot: ListenSnapshot, ringing: Boolean, onListen: ()
     // Sans liaison, la demande se perdrait : le halo dit « Coupure », et l'écoute sera proposée au retour.
     val canListen = snapshot.status == ListenStatus.WATCHING && snapshot.mode == ListenMode.ALERTS_ONLY && !snapshot.listenNow
     if (canListen) BoutonPrincipal(stringResource(R.string.parent_listen_room), onListen, Modifier.fillMaxWidth(), icone = BabyphoneIcons.Ecoute)
+    // Reporter reste offert après « Écouter » : on entend la chambre, inutile que l'alarme sonne par-dessus.
+    onSnooze?.let { BoutonTonal(stringResource(R.string.parent_snooze), it, Modifier.fillMaxWidth(), icone = BabyphoneIcons.Report) }
     if (ringing) {
         BoutonTonal(stringResource(R.string.parent_alarm_silence), onSilence, Modifier.fillMaxWidth(), icone = BabyphoneIcons.Cloche)
         Aide(stringResource(R.string.parent_alarm_again), textAlign = TextAlign.Center)

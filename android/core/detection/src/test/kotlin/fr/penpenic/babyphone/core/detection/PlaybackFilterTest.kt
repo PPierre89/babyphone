@@ -129,7 +129,7 @@ class PlaybackFilterTest {
 
     @Test
     fun `une berceuse qui couvre tout rend la détection aveugle, et le dit`() {
-        gain = 6.0
+        gain = 24.0
         room(5.0)
         room(20.0, synth(Soundscape.WHITE_NOISE))
         assertTrue(detector.blind)

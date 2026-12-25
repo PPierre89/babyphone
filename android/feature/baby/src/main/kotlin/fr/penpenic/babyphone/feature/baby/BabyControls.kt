@@ -43,6 +43,7 @@ import fr.penpenic.babyphone.core.ui.BoutonDanger
 import fr.penpenic.babyphone.core.ui.BoutonTonal
 import fr.penpenic.babyphone.core.ui.Puces
 import fr.penpenic.babyphone.core.ui.Ton
+import fr.penpenic.babyphone.core.ui.VolumeReglage
 import fr.penpenic.babyphone.core.ui.theme.Babyphone
 import java.text.DateFormat
 import java.util.Date
@@ -93,14 +94,13 @@ internal fun LullabyControls(state: BabySnapshot) {
     val context = LocalContext.current
     var scape by rememberSaveable { mutableStateOf(Soundscape.PINK_NOISE) }
     var minutes by rememberSaveable { mutableIntStateOf(30) }
-    var volume by rememberSaveable { mutableFloatStateOf(0.5f) }
     Section(stringResource(R.string.baby_lullaby), BabyphoneIcons.Berceuse) {
         state.lullaby?.let { playing ->
             val until = state.lullabyEndsAtMillis?.let { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it)) }.orEmpty()
             Bandeau(titre = stringResource(R.string.baby_lullaby_playing, playing.label, until), icone = BabyphoneIcons.Berceuse, ton = Ton.INFO)
         }
         Column {
-            Soundscape.entries.forEach { s ->
+            Soundscape.entries.sortedByDescending { it.isMelody }.forEach { s ->
                 Row(
                     Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).selectable(selected = s == scape, role = Role.RadioButton, onClick = { scape = s }),
                     verticalAlignment = Alignment.CenterVertically,
@@ -116,13 +116,13 @@ internal fun LullabyControls(state: BabySnapshot) {
             }
         }
         Puces(listOf(15, 30, 60, 120).map { it to if (it >= 60) stringResource(R.string.baby_hours, it / 60) else stringResource(R.string.baby_minutes, it) }, minutes, { minutes = it })
-        Aide(stringResource(R.string.baby_volume))
-        val volumeSlider = rememberSliderState(volume, 0, 0.05f..1f)
-        Slider(state = volumeSlider, colors = brandSlider(), onValueChange = { volumeSlider.value = it; volume = it })
+        state.volume?.let { volume ->
+            VolumeReglage(stringResource(R.string.baby_volume), volume, { BabyMonitorService.volume(context, it) }, aide = stringResource(R.string.baby_volume_hint))
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            BoutonTonal(stringResource(R.string.baby_play), { BabyMonitorService.lullaby(context, scape, minutes, volume.toDouble()) }, Modifier.weight(1f), icone = BabyphoneIcons.Berceuse)
+            BoutonTonal(stringResource(R.string.baby_play), { BabyMonitorService.lullaby(context, scape, minutes) }, Modifier.weight(1f), icone = BabyphoneIcons.Berceuse)
             if (state.lullaby != null) {
-                BoutonDanger(stringResource(R.string.baby_turn_off), { BabyMonitorService.lullaby(context, null, 0, 0.0) }, Modifier.weight(1f))
+                BoutonDanger(stringResource(R.string.baby_turn_off), { BabyMonitorService.lullaby(context, null, 0) }, Modifier.weight(1f))
             }
         }
     }

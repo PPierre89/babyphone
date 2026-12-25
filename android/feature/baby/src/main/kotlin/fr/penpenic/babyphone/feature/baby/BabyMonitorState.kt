@@ -42,6 +42,8 @@ data class BabySnapshot(
     val pairingError: String? = null,
     val lullaby: Soundscape? = null,
     val lullabyEndsAtMillis: Long? = null,
+    /** Volume de ce téléphone (0..1), ou null tant qu'il n'a pas été lu. */
+    val volume: Double? = null,
     /** La berceuse couvre les pleurs : la détection ne peut rien garantir. */
     val lullabyTooLoud: Boolean = false,
     /** Plus aucun son du micro depuis 20 s : la chambre n'est pas surveillée. */

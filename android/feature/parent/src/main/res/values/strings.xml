@@ -63,10 +63,18 @@
     <string name="parent_talking">Bébé vous entend…</string>
     <string name="parent_night_light">Veilleuse</string>
     <string name="parent_night_light_hidden">L\'écran du téléphone bébé est éteint : la veilleuse s\'affichera quand l\'application y sera ouverte.</string>
-    <string name="parent_lullaby">Berceuses et bruits apaisants</string>
-    <string name="parent_lullaby_playing">En cours : %1$s, jusqu\'à %2$s</string>
-    <string name="parent_stop_sound">Arrêter le son</string>
-    <string name="parent_lullaby_detecting">Berceuse en cours : les pleurs restent surveillés, un peu moins bien que dans le silence.</string>
+    <string name="parent_lullaby">Berceuses</string>
+    <string name="parent_lullaby_short">Berceuse</string>
+    <string name="parent_lullaby_stop">Arrêter la berceuse</string>
+    <string name="parent_lullaby_stopping">Arrêt…</string>
+    <string name="parent_lullaby_unanswered">Le téléphone bébé n\'a pas confirmé l\'arrêt : la berceuse joue sans doute encore. Réessayez.</string>
+    <string name="parent_lullaby_left">Encore %1$s · jusqu\'à %2$s</string>
+    <string name="parent_lullaby_melodies">Mélodies</string>
+    <string name="parent_lullaby_noises">Bruits apaisants</string>
+    <string name="parent_volume">Volume du téléphone bébé</string>
+    <string name="parent_volume_muted">Muet : bébé n\'entend ni la berceuse, ni votre voix.</string>
+    <string name="parent_volume_old">Pour régler le volume d\'ici, mettez à jour l\'application du téléphone bébé.</string>
+    <string name="parent_lullaby_detecting">Les pleurs restent surveillés, un peu moins bien que dans le silence.</string>
     <string name="parent_lullaby_masks">La berceuse couvre les pleurs : aucune alerte ne peut arriver. Baissez son volume, ou mettez à jour l\'application du téléphone bébé.</string>
 
     <string name="parent_metric_duration">Durée</string>
@@ -85,6 +93,7 @@
     <string name="parent_notification_watch">Babyphone : alertes seules</string>
     <string name="parent_notification_cry">Vous serez prévenu si bébé pleure.</string>
     <string name="parent_notification_noise">Vous serez prévenu des pleurs, des bruits et des mouvements.</string>
+    <string name="parent_notification_stop">Arrêter l\'écoute</string>
     <string name="parent_notification_none">Alertes coupées : seule une perte de liaison vous préviendra.</string>
     <string name="parent_alert_channel">Alertes du babyphone</string>
     <string name="parent_alert_cry">Pleurs · %1$s</string>
@@ -106,6 +115,11 @@
     <string name="parent_seen">J\'ai vu</string>
     <string name="parent_seen_hint">Aucune alerte ne peut arriver. Après « J\'ai vu », un rappel sonnera toutes les 10 minutes tant que rien ne change.</string>
     <string name="parent_alarm_silence">Couper l\'alarme</string>
+    <string name="parent_snooze">Reporter 10 min</string>
+    <string name="parent_snooze_long">Reporter les alertes 10 min</string>
+    <string name="parent_snooze_end">Réactiver</string>
+    <string name="parent_snoozed_title">Alertes reportées jusqu\'à %1$s</string>
+    <string name="parent_snoozed_text">Pas de sonnerie si bébé pleure. Une panne sonne quand même.</string>
     <string name="parent_alarm_again">Elle sonnera de nouveau si bébé pleure encore.</string>
     <string name="parent_close">Fermer</string>
     <string name="parent_open_app">Ouvrir l\'application</string>
@@ -124,6 +138,7 @@
     <string name="parent_room_lit">éclairée</string>
     <string name="parent_room_bright">très éclairée</string>
     <string name="parent_motion">Détection de mouvement</string>
+    <string name="parent_motion_switch">Prévenir quand bébé bouge</string>
     <string name="parent_motion_hint">Allume la caméra du téléphone bébé en continu et prévient quand bébé bouge (rien n\'est enregistré).</string>
     <string name="parent_sensitivity_low">Faible</string>
     <string name="parent_sensitivity_medium">Moyenne</string>
@@ -190,7 +205,6 @@
     <string name="parent_noise_minute">dernière minute</string>
     <string name="parent_listen_room">Écouter la chambre</string>
     <string name="parent_mute">Couper le son</string>
-    <string name="parent_motion_short">Mouvement</string>
     <string name="parent_night_mode_short">Mode nuit</string>
     <string name="parent_link">Liaison</string>
     <string name="parent_theme">Thème</string>

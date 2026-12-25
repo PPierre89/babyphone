@@ -40,6 +40,9 @@ Pour chaque réglage de sensibilité (faible, moyenne, élevée), téléphone b�
 - [ ] Le bouton « Écouter » de la notification d'alerte lance le son en mode veille.
 - [ ] Téléphone parent verrouillé, écran éteint, pleurs : l'écran d'alerte s'allume par-dessus le verrouillage. **Écouter la chambre** ouvre le son, **Couper l'alarme** la coupe aussitôt et rend l'écran de verrouillage.
 - [ ] Même essai, sans toucher au téléphone : à l'alerte suivante, l'écran se rallume.
+- [ ] Vidéo de pleurs en continu, **Reporter 10 min** depuis la notification, puis depuis l'écran d'alerte verrouillé, puis depuis l'application : l'alarme se tait aussitôt, le halo affiche encore « Pleurs », rien ne sonne pendant 10 minutes (écran éteint compris), puis l'alarme revient en moins de 40 s.
+- [ ] Pendant un report, éteindre le téléphone bébé : « Injoignable » sonne quand même. L'autre téléphone parent, lui, sonne normalement pour les pleurs.
+- [ ] Pendant un report, **Réactiver** : l'alerte suivante sonne.
 - [ ] Depuis l'écran d'alerte, **Ouvrir l'application** : Android demande le code. Le bouton Retour ne donne accès à rien d'autre.
 - [ ] Téléphone bébé éteint, parent verrouillé : « Injoignable » sonne toutes les 30 s environ. **J'ai vu** : plus rien pendant 10 minutes, puis un rappel. Téléphone bébé rallumé : la notification disparaît seule.
 - [ ] Android 14 ou plus récent, affichage plein écran refusé : l'alerte sonne quand même, en notification.
@@ -56,12 +59,16 @@ Pour chaque réglage de sensibilité (faible, moyenne, élevée), téléphone b�
 - [ ] Mode nuit avec le thème Jour (en journée) : « Calme », le nom de la chambre et « Pleurs » se lisent sur l'écran noir.
 - [ ] « Maintenir pour parler » : la voix sort sur le téléphone bébé, sans écho chez le parent ; l'indicateur micro d'Android s'éteint au relâchement.
 - [ ] Veilleuse depuis le parent : s'allume si l'application est ouverte sur le téléphone bébé ; sinon le parent voit l'avertissement. Un appui sur l'écran du bébé l'éteint.
-- [ ] Berceuse depuis le parent et depuis le bébé : démarre, minuterie respectée, fondu final.
+- [ ] Berceuse depuis le parent et depuis le bébé : démarre en douceur, minuterie respectée, fondu final.
+- [ ] Écouter en entier chacune des six mélodies sur le haut-parleur du téléphone bébé : justesse, attaques douces, aucun craquement, même force d'une mélodie à l'autre.
+- [ ] **Arrêter la berceuse** depuis le parent (bouton, puis notification) : le son s'éteint en 3 s, sans coupure nette. Même essai à distance, par le NAS.
+- [ ] Volume du téléphone bébé réglé depuis le parent pendant une berceuse : le son suit le doigt, sans craquement. Avec les touches du téléphone bébé, le curseur du parent suit en une seconde environ.
+- [ ] Passer d'une berceuse à une autre : la première s'éteint, la seconde monte, jamais les deux à la fois.
 - [ ] Pendant qu'un parent parle : halo « En pause » chez les autres parents, jamais « Calme ».
 - [ ] Chaque ambiance 10 minutes, volume habituel, chambre silencieuse : aucune alerte. Noter le modèle du téléphone bébé si une alerte arrive.
 - [ ] Pendant une mélodie puis pendant un bruit rose, vidéo de pleurs à 1,5 m : alerte « Pleurs » en moins de 15 s.
 - [ ] Berceuse lancée pendant la vidéo de pleurs : les alertes continuent.
-- [ ] Pendant une mélodie : monter le volume avec les touches du téléphone bébé, puis lancer « Écouter » sur le parent. Aucune fausse alerte.
+- [ ] Pendant une mélodie : monter le volume depuis le parent, puis avec les touches du téléphone bébé, puis lancer « Écouter » sur le parent. Aucune fausse alerte.
 - [ ] Bruit blanc au volume maximum : « En pause · berceuse trop forte » chez le parent en moins de 30 s ; volume baissé, « Calme » revient.
 
 ## 5. À distance (NAS)

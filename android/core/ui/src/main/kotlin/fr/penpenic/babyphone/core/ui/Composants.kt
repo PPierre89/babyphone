@@ -208,7 +208,10 @@ fun Bandeau(
                     onClick = onAction,
                     modifier = Modifier.padding(top = 8.dp).heightIn(min = 44.dp),
                     shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.corail, contentColor = colors.surCorail),
+                    colors = when (ton) {
+                        Ton.ALERTE -> ButtonDefaults.buttonColors(containerColor = colors.corail, contentColor = colors.surCorail)
+                        Ton.INFO -> ButtonDefaults.buttonColors(containerColor = colors.ambre, contentColor = colors.surAmbre)
+                    },
                     contentPadding = PaddingValues(horizontal = 20.dp),
                 ) { Text(action, style = MaterialTheme.typography.labelLarge) }
             }
@@ -244,14 +247,31 @@ fun Empreinte(empreinte: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** Commande ronde de la chambre (veilleuse, berceuse, vidéo…) : disque de 64, libellé dessous. */
+/**
+ * Commande ronde de la chambre (veilleuse, berceuse, vidéo…) : disque de 64, libellé dessous.
+ * @param bascule le même libellé vaut allumé comme éteint. `false` : le libellé dit ce que fait l'appui (« Arrêter… »).
+ */
 @Composable
-fun ActionRonde(label: String, icone: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier, actif: Boolean = false, enabled: Boolean = true) {
+fun ActionRonde(
+    label: String,
+    icone: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    actif: Boolean = false,
+    enabled: Boolean = true,
+    bascule: Boolean = true,
+) {
     val colors = Babyphone.colors
     Column(
         modifier
             .clip(MaterialTheme.shapes.small)
-            .toggleable(value = actif, enabled = enabled, role = Role.Switch, onValueChange = { onClick() })
+            .then(
+                if (bascule) {
+                    Modifier.toggleable(value = actif, enabled = enabled, role = Role.Switch, onValueChange = { onClick() })
+                } else {
+                    Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                },
+            )
             .padding(4.dp)
             .width(72.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

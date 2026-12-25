@@ -55,7 +55,8 @@
     <string name="baby_lullaby_playing">En cours : %1$s, jusqu\'à %2$s</string>
     <string name="baby_minutes">%1$d min</string>
     <string name="baby_hours">%1$d h</string>
-    <string name="baby_volume">Volume</string>
+    <string name="baby_volume">Volume de ce téléphone</string>
+    <string name="baby_volume_hint">Le même que celui des touches du téléphone. Les parents le règlent aussi depuis leur téléphone.</string>
     <string name="baby_play">Lancer</string>
 
     <string name="baby_settings">Réglages</string>

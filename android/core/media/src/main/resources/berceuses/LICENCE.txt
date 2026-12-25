@@ -1,0 +1,15 @@
+Notes de harpe, de piano et de vibraphone
+=========================================
+
+Source  : Versilian Community Sample Library (VCSL), Versilian Studios LLC
+          https://github.com/sgossner/VCSL
+Licence : Creative Commons Zero (CC0 1.0), domaine public
+          https://creativecommons.org/publicdomain/zero/1.0/
+
+  harpe-*       Concert Harp, nuance mezzo forte
+  piano-*       Grand Piano, Steinway B, nuance la plus douce (vl2)
+  vibraphone-*  Vibraphone, Soft Mallets, nuance la plus douce (v1)
+
+Le nombre est la note MIDI (60 : do du milieu du clavier). Chaque note a été passée en mono, accordée au diapason
+(la = 440 Hz), débarrassée de son souffle, adoucie dans l'aigu (piano, vibraphone), raccourcie avec un fondu et mise au
+même niveau que les autres. WAV PCM 16 bits mono, 22 050 Hz (harpe) ou 11 025 Hz (piano, vibraphone).
